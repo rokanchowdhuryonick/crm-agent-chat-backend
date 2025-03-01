@@ -1,3 +1,34 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+
+.message {
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 5px;
+    max-width: 70%;
+    clear: both; /* Ensure messages don't overlap */
+}
+
+.customer {
+    background-color: #f1f1f1; /* Light gray for customer messages */
+    align-self: flex-start; /* Align to the left */
+    float: left; /* Float to the left */
+}
+
+.agent {
+    background-color: #0056b3; /* Darker blue for better contrast */
+    color: white; /* Keep text white for readability */
+    padding: 10px;
+    border-radius: 5px;
+    margin-bottom: 10px;
+    max-width: 70%;
+    float: right; /* Align to the right */
+}
+
+.timestamp {
+    font-size: 0.8em;
+    color: #888; /* Gray for timestamps */
+    display: block; /* Display timestamp below the message */
+}
