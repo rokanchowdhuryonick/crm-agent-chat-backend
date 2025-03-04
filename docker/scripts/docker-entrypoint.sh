@@ -51,12 +51,16 @@ else
 fi
 
 # Check if admin user exists
-ADMIN_EXISTS=$(php artisan tinker --execute="return App\\Models\\User::where('email', 'hello@rokanbd.cf')->exists() ? 'true' : 'false';")
+echo "Checking if admin user exists..."
+ADMIN_EXISTS=$(php artisan tinker --execute="echo App\Models\User::where('email', 'hello@rokanbd.cf')->exists() ? 'true' : 'false';")
+echo "Admin check result: $ADMIN_EXISTS"
 
 # Run AdminUserSeeder if admin doesn't exist
-if [[ $ADMIN_EXISTS != *"true"* ]]; then
+if [[ "$ADMIN_EXISTS" == "true" ]]; then
+    echo "Admin user already exists, skipping creation"
+else
     echo "Creating admin user..."
-    php artisan db:seed --class=Database\\Seeders\\AdminUserSeeder --force
+    php artisan db:seed --class=Database\\Seeders\\AdminUserSeeder --force || echo "Failed to create admin user, may already exist"
 fi
 
 # Start Nginx and PHP-FPM
