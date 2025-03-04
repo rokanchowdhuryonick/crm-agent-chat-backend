@@ -42,17 +42,26 @@ jobs:
             
             # Create backup before deployment
             if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
-              cp html/ai-agent-crm-backend.aisapiens.online/.env html/ai-agent-crm-backend.aisapiens.online/.env.backup_$(date +%Y%m%d%H%M%S)
+              # Only backup if current .env is different from latest backup
+              LATEST_BACKUP=$(find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f | sort -r | head -1)
+              if [ -z "$LATEST_BACKUP" ] || ! diff -q "html/ai-agent-crm-backend.aisapiens.online/.env" "$LATEST_BACKUP" > /dev/null; then
+                cp html/ai-agent-crm-backend.aisapiens.online/.env html/ai-agent-crm-backend.aisapiens.online/.env.backup_$(date +%Y%m%d%H%M%S)
+              fi
             fi
             
             # Run deployment script with environment parameter
             ./setup.sh ${{ steps.set-env.outputs.ENVIRONMENT }}
+
+            find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f -mtime +14 -delete
+            
+            cd html/ai-agent-crm-backend.aisapiens.online && ls -t .env.backup_* | tail -n +2 | xargs rm -f
             
             # Verify deployment
             if [ $? -ne 0 ]; then
               echo "Deployment failed, check application logs"
               exit 1
             fi
+
             
       - name: Send notification on success
         if: success()
