@@ -53,6 +53,10 @@ class NewMessage implements ShouldBroadcastNow
     {
         return [
             'message' => $this->message,
+            'sender' => [
+                'id' => $this->message->sender->id,
+                'name' => $this->message->sender->name,
+            ],
         ];
     }
 }

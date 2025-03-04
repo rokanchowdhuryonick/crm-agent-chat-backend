@@ -8,6 +8,7 @@ use App\Models\ChatSession;
 use App\Models\Task;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Tymon\JWTAuth\Facades\JWTAuth;
 
 class ChatController extends Controller
 {
@@ -27,8 +28,8 @@ class ChatController extends Controller
     public function startSession(Request $request)
     {
         $request->validate([
-            'customer_id' => 'required|exists:users,id',
-            'agent_id' => 'nullable|exists:users,id',
+            'customer_id' => 'required|exists:users,id,role,customer',
+            'agent_id' => 'nullable|exists:users,id,role,agent',
         ]);
 
         $session = ChatSession::create([
@@ -95,6 +96,13 @@ class ChatController extends Controller
         return response()->json($chats);
     }
 
+    public function getCustomerChatSessions()
+    {
+        $user = JWTAuth::user();
+        $chats = ChatSession::where('customer_id', $user->id)->get();
+        return response()->json($chats);
+    }
+
     public function getChat($id)
     {
         $chat = ChatSession::findOrFail($id);
@@ -109,7 +117,9 @@ class ChatController extends Controller
         // Get messages for the chat session
         $messages = ChatMessage::where('chat_session_id', $id)
             ->orderBy('created_at', 'asc')
-            ->with('sender') // Eager load the sender relationship
+            ->with(['sender' => function ($query) {
+                $query->select('id', 'name'); // Select only id and name
+            }]) // Eager load the sender relationship
             ->get();
         // Add customer_id to the response
         return response()->json([

@@ -29,6 +29,8 @@ Route::prefix('api')->group(function () {
 
         Route::post('/chat/start', [ChatController::class, 'startSession']);
         Route::post('/chat/{sessionId}/send', [ChatController::class, 'sendMessage']);
+        Route::get('/chat/sessions', [ChatController::class, 'getCustomerChatSessions']);
+        Route::get('/chat/{sessionId}/messages', [ChatController::class, 'getChatMessages']);
     });
 });
 
@@ -64,8 +66,8 @@ Route::middleware('auth')->group(function () {
     });
 
 
-    Route::get('/stages', [StageController::class, 'getStages'])->name('stages.get');
-    Route::get('/stages/{id}', [StageController::class, 'getStage'])->name('stages.get.id');
+    Route::get('/get-stages', [StageController::class, 'getStages'])->name('stages.get');
+    Route::get('/get-stages/{id}', [StageController::class, 'getStage'])->name('stages.get.id');
 
     Route::get('/active-chats', [DashboardController::class, 'activeChats'])->name('active.chats');
 

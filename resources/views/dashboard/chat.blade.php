@@ -179,8 +179,8 @@
             const messageDiv = document.createElement('div');
             messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
             messageDiv.innerHTML = `
-                <strong>${e.message.sender.name}</strong>
-                <p>${e.message.content}</p>
+                <strong>${e.message.sender_id === customerId ? e.message.sender.name: 'AI Agent'}</strong>
+                <p>${e.message.message}</p>
                 <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
             `;
             chatBox.appendChild(messageDiv);
@@ -204,7 +204,7 @@
                         const messageDiv = document.createElement('div');
                         messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
                         messageDiv.innerHTML = `
-                            <strong>${message.sender.name}</strong>
+                            <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
                             <p>${message.message}</p>
                             <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
                         `;
@@ -231,8 +231,14 @@
                 const formData = new FormData();
                 formData.append('chat_session_id', chatSessionId);
                 formData.append('message', message);
-                formData.append('attachment', attachment);
-                formData.append('type', attachment ? attachment.type.split('/')[0] : 'text');
+                
+                // Only append the attachment if it exists
+                if (attachment) {
+                    formData.append('attachment', attachment);
+                    formData.append('type', attachment.type.split('/')[0]);
+                } else {
+                    formData.append('type', 'text'); // Set type to 'text' if no attachment
+                }
 
                 axios.post(`/chat/${chatSessionId}/send`, formData, {
                     headers: {
@@ -254,28 +260,92 @@
                 .then(response => {
                     const taskList = document.getElementById('taskList');
                     taskList.innerHTML = ''; // Clear existing tasks
+                    
+                    // Create main container
+                    const taskContainer = document.createElement('div');
+                    taskContainer.className = 'task-container';
+                    
                     response.data.forEach(task => {
-                        const taskItem = document.createElement('div');
-                        taskItem.className = 'p-2 border-b';
-                        taskItem.innerHTML = `
-                            <strong>${task.name}</strong> - Status: ${task.status}
-                            <button onclick="openStageModal(${task.id})" class="ml-2 bg-blue-500 text-white rounded px-2">Manage Stages</button>
-                            <div class="mt-2">
-                                ${task.stages.map(stage => `
-                                    <div class="flex items-center">
-                                        <span class="stage-text" style="${stage.is_completed ? 'text-decoration: line-through;' : ''}">
-                                            ${stage.name} - Position: ${stage.position}
-                                        </span>
-                                        <input type="checkbox" 
-                                            ${stage.is_completed ? 'checked' : ''} 
-                                            onchange="updateStageStatus(${stage.id}, this.checked); toggleStrikeThrough(this)" 
-                                            class="ml-2">
-                                    </div>
-                                `).join('')}
-                            </div>
-                        `;
-                        taskList.appendChild(taskItem);
+                        // Create task card
+                        const taskCard = document.createElement('div');
+                        taskCard.className = 'task-card';
+                        
+                        // Create task header
+                        const taskHeader = document.createElement('div');
+                        taskHeader.className = 'task-header';
+                        
+                        // Add title
+                        const taskTitle = document.createElement('h2');
+                        taskTitle.className = 'task-title';
+                        taskTitle.textContent = task.name;
+                        
+                        // Add status
+                        const taskStatus = document.createElement('span');
+                        taskStatus.className = `task-status ${task.status.toLowerCase()}`;
+                        taskStatus.textContent = task.status.toUpperCase();
+                        
+                        // Append title and status to header
+                        taskHeader.appendChild(taskTitle);
+                        taskHeader.appendChild(taskStatus);
+                        
+                        // Create manage stages button
+                        const manageButton = document.createElement('button');
+                        manageButton.className = 'manage-stages';
+                        manageButton.textContent = 'Manage Stages';
+                        manageButton.onclick = () => openStageModal(task.id);
+                        
+                        // Create stage list container
+                        const stageList = document.createElement('div');
+                        stageList.className = 'stage-list';
+                        
+                        // Add stages
+                        task.stages.forEach(stage => {
+                            const stageItem = document.createElement('div');
+                            stageItem.className = stage.is_completed ? 'stage-item completed' : 'stage-item';
+                            
+                            // Stage name
+                            const stageName = document.createElement('span');
+                            stageName.className = 'stage-name';
+                            stageName.textContent = stage.name;
+                            // Apply strike-through if completed
+                            if (stage.is_completed) {
+                                stageName.style.textDecoration = 'line-through';
+                            }
+                            
+                            // Stage position
+                            const stagePosition = document.createElement('span');
+                            stagePosition.className = 'stage-position';
+                            stagePosition.textContent = `Position: ${stage.position}`;
+                            
+                            // Checkbox
+                            const checkbox = document.createElement('input');
+                            checkbox.type = 'checkbox';
+                            checkbox.checked = stage.is_completed;
+                            checkbox.onchange = function() {
+                                updateStageStatus(stage.id, this.checked);
+                                toggleStrikeThrough(this);
+                            };
+                            
+                            // Append all elements to stage item
+                            stageItem.appendChild(stageName);
+                            stageItem.appendChild(stagePosition);
+                            stageItem.appendChild(checkbox);
+                            
+                            // Add stage item to stage list
+                            stageList.appendChild(stageItem);
+                        });
+                        
+                        // Assemble the task card
+                        taskCard.appendChild(taskHeader);
+                        taskCard.appendChild(manageButton);
+                        taskCard.appendChild(stageList);
+                        
+                        // Add task card to container
+                        taskContainer.appendChild(taskCard);
                     });
+                    
+                    // Add the container to the task list
+                    taskList.appendChild(taskContainer);
                 })
                 .catch(error => {
                     console.error('Error loading tasks:', error);
@@ -313,7 +383,7 @@
     }
 
     function loadStages() {
-        axios.get('/stages') // Adjust the endpoint to fetch stages
+        axios.get('/get-stages') // Adjust the endpoint to fetch stages
             .then(response => {
                 const stageSelect = document.getElementById('stageSelect');
                 stageSelect.innerHTML = ''; // Clear existing options
@@ -415,7 +485,7 @@
         }
 
         function loadStagesForUpdateModal() {
-            axios.get('/stages') // Adjust the endpoint to fetch stages
+            axios.get('/get-stages') // Adjust the endpoint to fetch stages
                 .then(response => {
                     const newStageSelect = document.getElementById('newStageSelect');
                     newStageSelect.innerHTML = ''; // Clear existing options
@@ -509,11 +579,19 @@
         }
 
         function toggleStrikeThrough(checkbox) {
-            const stageText = checkbox.parentElement.querySelector('.stage-text');
+            // Get the parent stage-item element
+            const stageItem = checkbox.closest('.stage-item');
+            // Get the stage name element inside the stage item
+            const stageName = stageItem.querySelector('.stage-name');
+            
             if (checkbox.checked) {
-                stageText.style.textDecoration = 'line-through'; // Strike-through
+                // Apply strike-through style directly to the stage name
+                stageName.style.textDecoration = 'line-through';
+                stageItem.classList.add('completed');
             } else {
-                stageText.style.textDecoration = 'none'; // Remove strike-through
+                // Remove strike-through style
+                stageName.style.textDecoration = 'none';
+                stageItem.classList.remove('completed');
             }
         }
 
