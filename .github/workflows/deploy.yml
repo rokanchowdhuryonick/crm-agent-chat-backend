@@ -37,6 +37,7 @@ jobs:
           key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
           script: |
             cd ~/docker-projects/customer-agent-chat-app
+            git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
             git pull
             
             # Create backup before deployment
