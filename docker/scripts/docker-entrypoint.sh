@@ -50,6 +50,15 @@ else
     php artisan migrate
 fi
 
+# Check if admin user exists
+ADMIN_EXISTS=$(php artisan tinker --execute="return App\\Models\\User::where('email', 'hello@rokanbd.cf')->exists() ? 'true' : 'false';")
+
+# Run AdminUserSeeder if admin doesn't exist
+if [[ $ADMIN_EXISTS != *"true"* ]]; then
+    echo "Creating admin user..."
+    php artisan db:seed --class=Database\\Seeders\\AdminUserSeeder --force
+fi
+
 # Start Nginx and PHP-FPM
 service nginx start
 php-fpm
