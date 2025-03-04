@@ -18,8 +18,10 @@ if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV" ]; then
     if [[ ! "$line" =~ ^# && -n "$line" ]]; then
       # Extract variable name
       var_name=$(echo "$line" | cut -d= -f1)
+      # Escape special characters in the line
+      escaped_line=$(echo "$line" | sed 's/[\/&]/\\&/g')
       # Replace in .env file
-      sed -i "s/^$var_name=.*/$line/" html/ai-agent-crm-backend.aisapiens.online/.env
+      sed -i "s/^$var_name=.*/$escaped_line/" html/ai-agent-crm-backend.aisapiens.online/.env
     fi
   done < "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV"
 fi
