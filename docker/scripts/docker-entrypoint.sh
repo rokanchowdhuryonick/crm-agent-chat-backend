@@ -1,0 +1,49 @@
+#!/bin/bash
+set -e
+
+# Wait for database to be ready
+echo "Waiting for MySQL to be available..."
+/usr/local/bin/wait-for-it.sh db:3306 -t 60
+
+# Go to application directory
+cd /var/www/html/ai-agent-crm-backend.aisapiens.online
+
+# Check if storage permissions are set correctly
+chown -R www-data:www-data /var/www/html/ai-agent-crm-backend.aisapiens.online/storage
+chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/storage
+chown -R www-data:www-data /var/www/html/ai-agent-crm-backend.aisapiens.online/bootstrap/cache
+chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/bootstrap/cache
+
+# Install dependencies if they're not already installed
+if [ ! -d "vendor" ] || [ -z "$(ls -A vendor)" ]; then
+    echo "Installing composer dependencies..."
+    composer install --no-interaction --optimize-autoloader
+fi
+
+# Install NPM dependencies and build front-end assets if needed
+if [ -f "package.json" ]; then
+    if [ ! -d "node_modules" ] || [ -z "$(ls -A node_modules)" ]; then
+        echo "Installing npm dependencies..."
+        npm install
+    fi
+
+    if [ ! -d "public/build" ] || [ -z "$(ls -A public/build)" ]; then
+        echo "Building front-end assets..."
+        npm run build
+    fi
+fi
+
+# Run Laravel commands based on the environment
+if [ "$APP_ENV" = "production" ]; then
+    php artisan config:cache
+    php artisan route:cache
+    php artisan view:cache
+    php artisan migrate --force
+else
+    php artisan optimize:clear
+    php artisan migrate
+fi
+
+# Start Nginx and PHP-FPM
+service nginx start
+php-fpm

@@ -1,0 +1,48 @@
+#!/bin/bash
+set -e
+
+# Get the environment from command line or default to production
+ENV=${1:-production}
+echo "Setting up for environment: $ENV"
+
+# Create necessary folders if they don't exist
+mkdir -p docker/scripts
+
+# Copy base .env file
+cp html/ai-agent-crm-backend.aisapiens.online/.env.example html/ai-agent-crm-backend.aisapiens.online/.env
+
+# Merge with environment-specific variables
+if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV" ]; then
+  echo "Applying $ENV specific environment variables..."
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ ! "$line" =~ ^# && -n "$line" ]]; then
+      # Extract variable name
+      var_name=$(echo "$line" | cut -d= -f1)
+      # Replace in .env file
+      sed -i "s/^$var_name=.*/$line/" html/ai-agent-crm-backend.aisapiens.online/.env
+    fi
+  done < "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV"
+fi
+
+# Export environment variables for docker-compose
+export APP_ENV=$ENV
+export APP_DEBUG=$(grep -E '^APP_DEBUG=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export APP_URL=$(grep -E '^APP_URL=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export DB_CONNECTION=$(grep -E '^DB_CONNECTION=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export DB_HOST=$(grep -E '^DB_HOST=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "db")
+export DB_PORT=$(grep -E '^DB_PORT=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "3306")
+export DB_DATABASE=$(grep -E '^DB_DATABASE=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export DB_USERNAME=$(grep -E '^DB_USERNAME=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export DB_PASSWORD=$(grep -E '^DB_PASSWORD=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
+export JWT_SECRET=$(grep -E '^JWT_SECRET=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "")
+
+# Start or restart containers with the appropriate environment
+docker-compose down
+docker-compose up -d --build
+
+# Allow some time for the containers to initialize
+echo "Waiting for services to initialize..."
+sleep 10
+
+echo "Deployment for $ENV environment complete!"
+echo "App URL: $APP_URL"

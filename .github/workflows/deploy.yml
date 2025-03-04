@@ -1,0 +1,70 @@
+name: Deploy Application
+
+on:
+  push:
+    branches:
+      - production
+      - development
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set environment based on branch
+        id: set-env
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/production" ]]; then
+            echo "ENVIRONMENT=production" >> $GITHUB_OUTPUT
+            echo "APP_URL=https://ai-agent-crm-backend.aisapiens.online" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/development" ]]; then
+            echo "ENVIRONMENT=development" >> $GITHUB_OUTPUT
+            echo "APP_URL=https://dev.ai-agent-crm-backend.aisapiens.online" >> $GITHUB_OUTPUT
+          else
+            echo "ENVIRONMENT=local" >> $GITHUB_OUTPUT
+            echo "APP_URL=http://localhost" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.GCP_VM_IP }}
+          username: ${{ secrets.GCP_VM_USER }}
+          key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          script: |
+            cd ~/docker-projects/customer-agent-chat-app
+            git pull
+            
+            # Create backup before deployment
+            if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
+              cp html/ai-agent-crm-backend.aisapiens.online/.env html/ai-agent-crm-backend.aisapiens.online/.env.backup_$(date +%Y%m%d%H%M%S)
+            fi
+            
+            # Run deployment script with environment parameter
+            ./setup.sh ${{ steps.set-env.outputs.ENVIRONMENT }}
+            
+            # Verify deployment
+            if [ $? -ne 0 ]; then
+              echo "Deployment failed, check application logs"
+              exit 1
+            fi
+            
+      - name: Send notification on success
+        if: success()
+        run: |
+          curl -X POST "${{ secrets.NOTIFICATION_WEBHOOK }}" \
+          -H "Content-Type: application/json" \
+          -d '{"text":"✅ Deployment to ${{ steps.set-env.outputs.ENVIRONMENT }} successful"}'
+        continue-on-error: true
+      
+      - name: Send notification on failure
+        if: failure()
+        run: |
+          curl -X POST "${{ secrets.NOTIFICATION_WEBHOOK }}" \
+          -H "Content-Type: application/json" \
+          -d '{"text":"❌ Deployment to ${{ steps.set-env.outputs.ENVIRONMENT }} failed"}'
+        continue-on-error: true
