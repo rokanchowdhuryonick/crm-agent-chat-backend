@@ -134,7 +134,7 @@ class AuthController extends Controller
             'role'     => $request->role,
         ]);
 
-        return redirect()->route('auth.agents')->with('success', 'User created successfully');
+        return redirect()->route('agents.list')->with('success', 'User created successfully');
     }
 
     // ✅ ADMIN/AGENT: Delete Agent
