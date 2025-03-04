@@ -37,6 +37,19 @@ if grep -q "^APP_KEY=$" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV; th
   sed -i "s/^APP_KEY=.*/APP_KEY=$APP_KEY_ESCAPED/" html/ai-agent-crm-backend.aisapiens.online/.env
 fi
 
+if grep -q "^JWT_SECRET=$" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV; then
+  echo "Generating JWT secret key..."
+  # Generate a random string for JWT_SECRET
+  JWT_SECRET=$(openssl rand -base64 32)
+  # Escape special characters for sed
+  JWT_SECRET_ESCAPED=$(echo "$JWT_SECRET" | sed 's/[\/&+]/\\&/g')
+  # Update both files
+  sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$JWT_SECRET_ESCAPED/" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV
+  sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$JWT_SECRET_ESCAPED/" html/ai-agent-crm-backend.aisapiens.online/.env
+else
+  echo "Using existing JWT secret"
+fi
+
 # Export environment variables for docker-compose
 export APP_ENV=$ENV
 export APP_KEY=$(grep -E '^APP_KEY=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2-)
