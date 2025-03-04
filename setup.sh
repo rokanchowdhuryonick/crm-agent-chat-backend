@@ -26,9 +26,15 @@ if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV" ]; then
   done < "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV"
 fi
 
+if grep -q "^APP_KEY=$" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV; then
+  echo "Generating application encryption key..."
+  APP_KEY="base64:$(openssl rand -base64 32)"
+  sed -i "s/^APP_KEY=.*/APP_KEY=$APP_KEY/" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV
+fi
+
 # Export environment variables for docker-compose
 export APP_ENV=$ENV
-export APP_KEY=$(grep -E '^APP_KEY=' html/ai-agent-crm-backend.aisapiens.online/.env | cut -d= -f2-)
+export APP_KEY=$(grep -E '^APP_KEY=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2-)
 export APP_DEBUG=$(grep -E '^APP_DEBUG=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export APP_URL=$(grep -E '^APP_URL=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export DB_CONNECTION=$(grep -E '^DB_CONNECTION=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
