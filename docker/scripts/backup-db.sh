@@ -35,11 +35,12 @@ docker exec $CONTAINER mysqldump \
   --routines \
   --triggers \
   --events \
+  --no-tablespaces \
   $DB_NAME | gzip > $BACKUP_DIR/$DB_NAME-$ENV-$TIMESTAMP.sql.gz
 
 # Verify the backup was created successfully
 if [ $? -eq 0 ]; then
-    echo "Backup created successfully: $BACKUP_DIR/$DB_NAME-$TIMESTAMP.sql.gz"
+    echo "Backup created successfully: $BACKUP_DIR/$DB_NAME-$ENV-$TIMESTAMP.sql.gz"
      # Optional: Add backup size to log
     BACKUP_SIZE=$(du -h "$BACKUP_DIR/$DB_NAME-$ENV-$TIMESTAMP.sql.gz" | cut -f1)
     echo "Backup size: $BACKUP_SIZE" >> $BACKUP_DIR/backup_success.log

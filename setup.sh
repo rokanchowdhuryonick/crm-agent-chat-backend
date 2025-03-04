@@ -114,5 +114,5 @@ echo "App URL: $APP_URL"
 
 # Record the environment for future scripts
 echo "APP_ENV=$ENV" > docker/env_info
-echo "Deployment timestamp: $(date)" >> docker/env_info
+echo "DEPLOY_TIMESTAMP=\"$(date)\"" >> docker/env_info
 echo "Environment information saved to docker/env_info"
