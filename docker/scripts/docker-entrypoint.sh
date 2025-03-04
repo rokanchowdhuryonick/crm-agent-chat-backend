@@ -20,6 +20,11 @@ chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/storage
 chown -R www-data:www-data /var/www/html/ai-agent-crm-backend.aisapiens.online/bootstrap/cache
 chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/bootstrap/cache
 
+echo "Setting log permissions..."
+touch /var/www/html/ai-agent-crm-backend.aisapiens.online/storage/logs/laravel.log
+chmod 666 /var/www/html/ai-agent-crm-backend.aisapiens.online/storage/logs/laravel.log
+chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/storage/logs
+
 # Install dependencies if they're not already installed
 if [ ! -d "vendor" ] || [ -z "$(ls -A vendor)" ]; then
     echo "Installing composer dependencies..."

@@ -43,10 +43,12 @@ if [ $? -eq 0 ]; then
     echo "Backup created successfully: $BACKUP_DIR/$DB_NAME-$ENV-$TIMESTAMP.sql.gz"
      # Optional: Add backup size to log
     BACKUP_SIZE=$(du -h "$BACKUP_DIR/$DB_NAME-$ENV-$TIMESTAMP.sql.gz" | cut -f1)
-    echo "Backup size: $BACKUP_SIZE" >> $BACKUP_DIR/backup_success.log
+    
+    # Log with datetime and filename
+    echo "[$(date +"%Y-%m-%d %H:%M:%S")] File: $BACKUP_FILE | Size: $BACKUP_SIZE" >> $BACKUP_DIR/backup_success.log
 else
     echo "Backup failed!"
-    echo "Backup failed on $(date)" >> $BACKUP_DIR/backup_failures.log
+    echo "[$(date +"%Y-%m-%d %H:%M:%S")] Backup operation failed" >> $BACKUP_DIR/backup_failures.log
     # You could add notification here (email, Slack, etc.)
     # exit 1
 fi
