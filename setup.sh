@@ -29,7 +29,12 @@ fi
 if grep -q "^APP_KEY=$" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV; then
   echo "Generating application encryption key..."
   APP_KEY="base64:$(openssl rand -base64 32)"
-  sed -i "s/^APP_KEY=.*/APP_KEY=$APP_KEY/" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV
+  # Escape special characters for sed
+  APP_KEY_ESCAPED=$(echo "$APP_KEY" | sed 's/[\/&]/\\&/g')
+  # Use escaped version in sed command
+  sed -i "s/^APP_KEY=.*/APP_KEY=$APP_KEY_ESCAPED/" html/ai-agent-crm-backend.aisapiens.online/.env.$ENV
+  # Also update the main .env file
+  sed -i "s/^APP_KEY=.*/APP_KEY=$APP_KEY_ESCAPED/" html/ai-agent-crm-backend.aisapiens.online/.env
 fi
 
 # Export environment variables for docker-compose
