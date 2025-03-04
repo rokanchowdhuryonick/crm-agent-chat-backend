@@ -28,6 +28,7 @@ fi
 
 # Export environment variables for docker-compose
 export APP_ENV=$ENV
+export APP_KEY=$(grep -E '^APP_KEY=' html/ai-agent-crm-backend.aisapiens.online/.env | cut -d= -f2-)
 export APP_DEBUG=$(grep -E '^APP_DEBUG=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export APP_URL=$(grep -E '^APP_URL=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export DB_CONNECTION=$(grep -E '^DB_CONNECTION=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
@@ -39,6 +40,8 @@ export DB_PASSWORD=$(grep -E '^DB_PASSWORD=' html/ai-agent-crm-backend.aisapiens
 export JWT_SECRET=$(grep -E '^JWT_SECRET=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "")
 
 # Start or restart containers with the appropriate environment
+# Start containers
+echo "Starting containers..."
 docker-compose down
 docker-compose up -d --build
 

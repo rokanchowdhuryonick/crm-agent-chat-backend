@@ -8,6 +8,12 @@ echo "Waiting for MySQL to be available..."
 # Go to application directory
 cd /var/www/html/ai-agent-crm-backend.aisapiens.online
 
+# Check if APP_KEY exists and is not empty
+if [ -z "$APP_KEY" ] || ! grep -q "^APP_KEY=" .env || grep -q "^APP_KEY=$" .env; then
+    echo "Generating application key..."
+    php artisan key:generate --force
+fi
+
 # Check if storage permissions are set correctly
 chown -R www-data:www-data /var/www/html/ai-agent-crm-backend.aisapiens.online/storage
 chmod -R 775 /var/www/html/ai-agent-crm-backend.aisapiens.online/storage
