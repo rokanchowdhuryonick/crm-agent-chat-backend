@@ -50,6 +50,39 @@ else
   echo "Using existing JWT secret"
 fi
 
+# Restore database if a backup file is provided
+restore_database() {
+    if [ $# -ne 1 ]; then
+        echo "Usage: $0 restore backup-file.sql.gz"
+        exit 1
+    fi
+    
+    echo "Restoring database from $1..."
+    ./docker/scripts/restore-db.sh $1
+}
+
+if [ "$1" = "env" ]; then
+    if [ -f "docker/env_info" ]; then
+        cat docker/env_info
+    else
+        echo "Environment information not found"
+    fi
+    exit 0
+fi
+
+if [ "$1" = "backup" ]; then
+    ENV=${2:-$(grep APP_ENV docker/env_info | cut -d= -f2)}
+    ./docker/scripts/backup-db.sh $ENV
+    exit 0
+fi
+
+if [ "$1" = "restore" ]; then
+    restore_database $2
+    exit 0
+fi
+
+
+
 # Export environment variables for docker-compose
 export APP_ENV=$ENV
 export APP_KEY=$(grep -E '^APP_KEY=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2-)
@@ -63,6 +96,9 @@ export DB_USERNAME=$(grep -E '^DB_USERNAME=' html/ai-agent-crm-backend.aisapiens
 export DB_PASSWORD=$(grep -E '^DB_PASSWORD=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export JWT_SECRET=$(grep -E '^JWT_SECRET=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "")
 
+echo "Setting script permissions..."
+find docker/scripts -name "*.sh" -type f -exec chmod +x {} \;
+
 # Start or restart containers with the appropriate environment
 # Start containers
 echo "Starting containers..."
@@ -75,3 +111,8 @@ sleep 10
 
 echo "Deployment for $ENV environment complete!"
 echo "App URL: $APP_URL"
+
+# Record the environment for future scripts
+echo "APP_ENV=$ENV" > docker/env_info
+echo "Deployment timestamp: $(date)" >> docker/env_info
+echo "Environment information saved to docker/env_info"
