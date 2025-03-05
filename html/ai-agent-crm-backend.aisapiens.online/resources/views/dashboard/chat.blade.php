@@ -156,6 +156,8 @@
             key: '{{ env('PUSHER_APP_KEY') }}',
             cluster: '{{ env('PUSHER_APP_CLUSTER') }}',
             forceTLS: true,
+            authEndpoint: '/broadcasting/auth',
+            csrfToken: '{{ csrf_token() }}'
         });
 
         Echo.connector.pusher.connection.bind('connected', function() {
@@ -222,36 +224,77 @@
 
         loadMessages();
 
-        // Handle sending messages via AJAX (using axios)
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('chatForm').addEventListener('submit', function(e) {
                 e.preventDefault();
                 const message = document.getElementById('message').value;
                 const attachment = document.getElementById('attachment').files[0];
+                
+                if (!message.trim() && !attachment) return; // Don't send empty messages
+                
+                // OPTIMISTIC UI UPDATE - Immediately show the message
+                const chatBox = document.getElementById('chatBox');
+                const tempMessageId = 'msg-' + Date.now(); // Temporary ID to identify message
+                const messageDiv = document.createElement('div');
+                messageDiv.id = tempMessageId;
+                messageDiv.className = 'message agent';
+                messageDiv.innerHTML = `
+                    <strong>AI Agent</strong>
+                    <p>${message}</p>
+                    <span class="timestamp">${new Date().toLocaleString()}</span>
+                    <span class="sending-indicator">Sending...</span>
+                `;
+                chatBox.appendChild(messageDiv);
+                chatBox.scrollTop = chatBox.scrollHeight;
+                
+                // Clear input fields immediately
+                document.getElementById('message').value = '';
+                document.getElementById('attachment').value = '';
+                
+                // Then send the message to the server
                 const formData = new FormData();
                 formData.append('chat_session_id', chatSessionId);
                 formData.append('message', message);
                 
-                // Only append the attachment if it exists
                 if (attachment) {
                     formData.append('attachment', attachment);
                     formData.append('type', attachment.type.split('/')[0]);
                 } else {
-                    formData.append('type', 'text'); // Set type to 'text' if no attachment
+                    formData.append('type', 'text');
                 }
-
+                
                 axios.post(`/chat/${chatSessionId}/send`, formData, {
                     headers: {
                         'Content-Type': 'multipart/form-data'
                     }
                 }).then(response => {
-                    document.getElementById('message').value = '';
-                    document.getElementById('attachment').value = '';
+                    // Success - remove the sending indicator
+                    const sentMessage = document.getElementById(tempMessageId);
+                    if (sentMessage) {
+                        const indicator = sentMessage.querySelector('.sending-indicator');
+                        if (indicator) indicator.remove();
+                    }
                 }).catch(error => {
+                    // Show error state on the message
+                    const sentMessage = document.getElementById(tempMessageId);
+                    if (sentMessage) {
+                        const indicator = sentMessage.querySelector('.sending-indicator');
+                        if (indicator) {
+                            indicator.textContent = 'Failed to send. Tap to retry.';
+                            indicator.classList.add('error');
+                            indicator.onclick = () => retryMessage(message, attachment, tempMessageId);
+                        }
+                    }
                     console.error('Error sending message:', error);
                 });
             });
         });
+
+        // Function to retry sending failed messages
+        function retryMessage(message, attachment, messageId) {
+            // Implementation of retry logic here
+            console.log('Retrying message:', message, attachment, messageId);
+        }
 
 
         function loadTasks() {

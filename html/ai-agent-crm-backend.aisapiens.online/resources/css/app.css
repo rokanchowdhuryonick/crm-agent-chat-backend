@@ -130,3 +130,14 @@ body {
 .stage-position {
     color: #666;
 }
+
+.sending-indicator {
+    font-size: 0.7rem;
+    color: #888;
+    font-style: italic;
+}
+
+.sending-indicator.error {
+    color: #e53e3e;
+    cursor: pointer;
+}

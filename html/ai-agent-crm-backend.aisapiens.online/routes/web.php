@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Broadcast;
 
 
-Broadcast::routes(['middleware' => ['auth:web,api']]);
+// Broadcast::routes(['middleware' => ['auth:web,api']]);
 
 Route::get('/', function () {
     return 'What you want here?';   

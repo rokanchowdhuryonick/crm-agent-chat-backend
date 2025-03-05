@@ -22,7 +22,9 @@ class ChatController extends Controller
         $session = ChatSession::findOrFail($sessionId);
         $session->update(['agent_id' => $user->id, 'status' => 'accepted']);
 
-        return response()->json(['message' => 'Chat accepted', 'session' => $session]);
+        return redirect()->route('active.chats')->with('success', 'Chat request accepted');
+
+        // return response()->json(['message' => 'Chat accepted', 'session' => $session]);
     }
 
     public function startSession(Request $request)
@@ -67,7 +69,7 @@ class ChatController extends Controller
     
             Log::info('Attempting to broadcast message', ['message_id' => $message->id]);
             
-            event(new NewMessage($message));
+            broadcast(new NewMessage($message))->toOthers();
             
             Log::info('Message broadcasted successfully');
     

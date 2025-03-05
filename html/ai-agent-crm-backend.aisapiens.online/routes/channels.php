@@ -11,6 +11,10 @@ use App\Models\ChatSession;
 //     return Auth::check();
 // });
 
+Broadcast::routes();
+
+Broadcast::routes(['middleware' => ['auth:api'], 'prefix' => 'api']);
+
 Broadcast::channel('chat.{chatSessionId}', function ($user, $chatSessionId) {
     return true;
 });
