@@ -23,7 +23,7 @@ class NewMessage implements ShouldBroadcastNow
      */
     public function __construct(ChatMessage $message)
     {
-        Log::info('NewMessage event triggered', ['data' => $message]);
+        // Log::info('NewMessage event triggered', ['data' => $message]);
         $this->message = $message;
     }
 
@@ -51,12 +51,12 @@ class NewMessage implements ShouldBroadcastNow
 
     public function broadcastWith()
     {
+        if ($this->message->sender_id !== null) {
+            $this->message->load('sender');
+        }
+
         return [
             'message' => $this->message,
-            'sender' => [
-                'id' => $this->message->sender->id,
-                'name' => $this->message->sender->name,
-            ],
         ];
     }
 }

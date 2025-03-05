@@ -5,10 +5,15 @@ namespace App\Http\Controllers;
 use App\Events\NewMessage;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
+use App\Models\Stage;
 use App\Models\Task;
+use App\Models\TaskStage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Tymon\JWTAuth\Facades\JWTAuth;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+
 
 class ChatController extends Controller
 {
@@ -21,6 +26,16 @@ class ChatController extends Controller
 
         $session = ChatSession::findOrFail($sessionId);
         $session->update(['agent_id' => $user->id, 'status' => 'accepted']);
+
+        // Reassign all system messages (those with null sender_id) to the accepting agent
+        ChatMessage::where('chat_session_id', $sessionId)
+        ->whereNull('sender_id')
+        ->update(['sender_id' => $user->id]);
+
+        // Also assign the task to this agent
+        Task::where('chat_session_id', $sessionId)
+        ->whereNull('agent_id')
+        ->update(['agent_id' => $user->id]);
 
         return redirect()->route('active.chats')->with('success', 'Chat request accepted');
 
@@ -50,7 +65,7 @@ class ChatController extends Controller
                 'chat_session_id' => 'required|exists:chat_sessions,id',
                 'message' => 'required_without:attachment|string',
                 'attachment' => 'nullable|string',
-                'type' => 'required|in:text,image,video,link',
+                'type' => 'required|in:text,image,video,link,stage',
             ]);
     
             $user = auth('api')->user() ?? auth('web')->user();
@@ -58,6 +73,9 @@ class ChatController extends Controller
             if (!$user) {
                 return response()->json(['error' => 'Unauthorized'], 401);
             }
+
+            // Get the chat session
+            $chatSession = ChatSession::findOrFail($request->chat_session_id);
     
             $message = ChatMessage::create([
                 'chat_session_id' => $request->chat_session_id,
@@ -72,6 +90,11 @@ class ChatController extends Controller
             broadcast(new NewMessage($message))->toOthers();
             
             Log::info('Message broadcasted successfully');
+
+            // If the sender is a customer, handle auto-reply
+            if ($user->role === 'customer') {
+                $this->handleCustomerAutoReply($chatSession);
+            }
     
             return response()->json(['message' => 'Message sent!', 'data' => $message]);
         } catch (\Exception $e) {
@@ -83,14 +106,56 @@ class ChatController extends Controller
         }
     }
 
-    // public function updateTaskStatus(Request $request, $sessionId)
-    // {
-    //     $request->validate(['status' => 'required|string']);
-    //     $session = ChatSession::findOrFail($sessionId);
-    //     $session->update(['status' => $request->status]);
+    /**
+     * Handle auto-replies for customer messages
+     * 
+     * @param ChatSession $chatSession The current chat session
+     * @return void
+     */
+    private function handleCustomerAutoReply(ChatSession $chatSession)
+    {
+        // Check if there are any tasks for this chat session
+        $existingTask = Task::where('chat_session_id', $chatSession->id)->first();
+        
+        if (!$existingTask) {
+            // Create a new task named "Initial Task"
+            $task = Task::create([
+                'chat_session_id' => $chatSession->id,
+                'agent_id' => null, // Will be assigned later
+                'name' => 'Initial Task',
+                'status' => 'ongoing',
+            ]);
+            
+            // Create the "Product Analyzing" stage with Product Manager role
+            $taskStage = TaskStage::create([
+                'task_id' => $task->id,
+                'name' => 'Product Analyzing',
+                'stage_role' => 'Product Manager',
+                'is_completed' => false,
+                'position' => 1,
+            ]);
 
-    //     return response()->json(['message' => 'Status updated', 'session' => $session]);
-    // }
+            
+            // Send automated response
+            $stageMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => null,
+                'message' => "Assigned to [".$taskStage->stage_role."]. ➡️ Stage: ".$taskStage->name,
+                'type' => 'stage',
+            ]);
+            
+            
+            $autoreplyMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => null,
+                'message' => "Hello! Please give some time, working on your task.",
+                'type' => 'text',
+            ]);
+            broadcast(new NewMessage($stageMessage))->toOthers();
+            
+            broadcast(new NewMessage($autoreplyMessage))->toOthers();
+        }
+    }
 
     public function getChats()
     {

@@ -178,14 +178,39 @@
         channel.listen('.NewMessage', (e) => {
             console.log('New message received:', e.message);
             const chatBox = document.getElementById('chatBox');
-            const messageDiv = document.createElement('div');
-            messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
-            messageDiv.innerHTML = `
-                <strong>${e.message.sender_id === customerId ? e.message.sender.name: 'AI Agent'}</strong>
-                <p>${e.message.message}</p>
-                <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
-            `;
-            chatBox.appendChild(messageDiv);
+
+            // Handle different message types
+            if (e.message.type === 'stage' || !e.message.sender_id) {
+                // This is a stage update message
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message stage';
+                messageDiv.innerHTML = `
+                    <code>Triggered By: ${e.message.sender_id? e.message.sender.name :'NULL'}</code>
+                    <p>${e.message.message}</p>
+                    <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
+                `;
+                chatBox.appendChild(messageDiv);
+            } else {
+                // Regular message
+                const messageDiv = document.createElement('div');
+                messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
+                messageDiv.innerHTML = `
+                    <strong>${e.message.sender_id === customerId ? e.message.sender.name : 'AI Agent'}</strong>
+                    <p>${e.message.message}</p>
+                    <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
+                `;
+                chatBox.appendChild(messageDiv);
+            }
+
+
+            // const messageDiv = document.createElement('div');
+            // messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
+            // messageDiv.innerHTML = `
+            //     <strong>${e.message.sender_id === customerId ? e.message.sender.name: 'AI Agent'}</strong>
+            //     <p>${e.message.message}</p>
+            //     <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
+            // `;
+            // chatBox.appendChild(messageDiv);
             chatBox.scrollTop = chatBox.scrollHeight; // Scroll to the bottom
         });
 
@@ -203,14 +228,29 @@
                     const customerId = response.data.customer_id; // Get customer_id from the response
                     
                     response.data.messages.forEach(message => {
-                        const messageDiv = document.createElement('div');
-                        messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
-                        messageDiv.innerHTML = `
-                            <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
-                            <p>${message.message}</p>
-                            <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
-                        `;
-                        chatBox.appendChild(messageDiv);
+                        // Handle different message types
+                        if (!message.sender_id || message.type === 'stage') {
+                            // Stage update message
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = 'message stage';
+                            messageDiv.innerHTML = `
+                                <code>Triggered By: ${message.message.sender_id? message.message.sender.name :'NULL'}</code>
+                                <p>${message.message}</p>
+                                <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
+                            `;
+                            chatBox.appendChild(messageDiv);
+                        } else {
+                            // Regular message
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
+                            messageDiv.innerHTML = `
+                                <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
+                                <p>${message.message}</p>
+                                <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
+                            `;
+                            chatBox.appendChild(messageDiv);
+                        }
+
                     });
                     chatBox.scrollTop = chatBox.scrollHeight; // Scroll to the bottom
                 })
@@ -294,6 +334,51 @@
         function retryMessage(message, attachment, messageId) {
             // Implementation of retry logic here
             console.log('Retrying message:', message, attachment, messageId);
+            const sentMessage = document.getElementById(messageId);
+            if (sentMessage) {
+                const indicator = sentMessage.querySelector('.sending-indicator');
+                if (indicator) {
+                    indicator.textContent = 'Retrying...';
+                    indicator.classList.remove('error');
+                }
+            }
+            
+            // Prepare form data
+            const formData = new FormData();
+            formData.append('chat_session_id', chatSessionId);
+            formData.append('message', message);
+            
+            if (attachment) {
+                formData.append('attachment', attachment);
+                formData.append('type', attachment.type.split('/')[0]);
+            } else {
+                formData.append('type', 'text');
+            }
+            
+            // Try sending again
+            axios.post(`/chat/${chatSessionId}/send`, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data'
+                }
+            }).then(response => {
+                // Success - remove the sending indicator
+                const sentMessage = document.getElementById(messageId);
+                if (sentMessage) {
+                    const indicator = sentMessage.querySelector('.sending-indicator');
+                    if (indicator) indicator.remove();
+                }
+            }).catch(error => {
+                // Show error state on the message again
+                const sentMessage = document.getElementById(messageId);
+                if (sentMessage) {
+                    const indicator = sentMessage.querySelector('.sending-indicator');
+                    if (indicator) {
+                        indicator.textContent = 'Failed to send. Tap to retry.';
+                        indicator.classList.add('error');
+                    }
+                }
+                console.error('Error retrying message:', error);
+            });
         }
 
 
