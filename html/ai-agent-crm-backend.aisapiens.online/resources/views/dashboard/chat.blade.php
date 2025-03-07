@@ -109,6 +109,29 @@
     </div>
 </div>
 
+
+<!-- New Stage Role Modal -->
+<div id="stageRoleModal" class="modal hidden fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center">
+    <div class="bg-white rounded-lg shadow-lg p-6 max-w-md w-full">
+        <h2 class="text-2xl font-bold mb-4">Create New Stage</h2>
+        <form id="stageRoleForm">
+            <input type="hidden" id="newStageName">
+            <div class="mb-4">
+                <label for="stageRole" class="block text-sm font-medium text-gray-700">Stage Name:</label>
+                <p id="displayStageName" class="font-bold mb-2"></p>
+            </div>
+            <div class="mb-4">
+                <label for="stageRole" class="block text-sm font-medium text-gray-700">Role Required:</label>
+                <input type="text" id="stageRole" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring focus:ring-blue-500" required>
+            </div>
+            <div class="flex justify-between">
+                <button type="submit" class="bg-blue-500 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-600 transition duration-200">Create Stage</button>
+                <button type="button" class="bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-md hover:bg-gray-400 transition duration-200" onclick="closeStageRoleModal()">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
     @section('scripts')
 
     <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
@@ -150,6 +173,13 @@
         // Use the dynamic chat session ID
         const chatSessionId = {{ $chatSession->id }};
         const customerId = {{ $chatSession->customer_id }}; // Pass the customer ID to JavaScript
+
+        let pendingNewStage = null;
+        let pendingStageAction = null;
+
+
+
+
 
         window.Echo = new Echo({
             broadcaster: 'pusher',
@@ -521,7 +551,18 @@
                     option.textContent = stage.name;
                     stageSelect.appendChild(option);
                 });
-                $(stageSelect).select2(); // Initialize Select2
+                // $(stageSelect).select2(); // Initialize Select2
+                // Initialize Select2 with tags option
+                $(stageSelect).select2({
+                    tags: true,
+                    createTag: function(params) {
+                        return {
+                            id: 'new:' + params.term,
+                            text: params.term,
+                            newTag: true
+                        }
+                    }
+                });
             })
             .catch(error => {
                 console.error('Error loading stages:', error);
@@ -532,8 +573,25 @@
 
     document.getElementById('addStageButton').addEventListener('click', function() {
         const stageSelect = document.getElementById('stageSelect');
-        const selectedStageId = stageSelect.value;
-        const selectedStageText = stageSelect.options[stageSelect.selectedIndex].text;
+        const selectedOption = stageSelect.options[stageSelect.selectedIndex];
+        const selectedValue = selectedOption.value;
+        
+        // Check if this is a new tag
+        if (selectedValue.startsWith('new:')) {
+            const stageName = selectedValue.replace('new:', '');
+            pendingNewStage = stageName;
+            pendingStageAction = 'add-to-task';
+            
+            // Show the role input modal
+            document.getElementById('newStageName').value = stageName;
+            document.getElementById('displayStageName').textContent = stageName;
+            document.getElementById('stageRoleModal').classList.remove('hidden');
+            return;
+        }
+
+        const selectedStageId = selectedOption.value;
+        const selectedStageText = selectedOption.text;
+
 
         // Check if a stage is selected
         if (!selectedStageId) {
@@ -623,7 +681,18 @@
                         option.textContent = stage.name;
                         newStageSelect.appendChild(option);
                     });
-                    $(newStageSelect).select2(); // Initialize Select2
+                    // $(newStageSelect).select2(); // Initialize Select2
+                    // Initialize Select2 with tags option
+                    $(newStageSelect).select2({
+                        tags: true,
+                        createTag: function(params) {
+                            return {
+                                id: 'new:' + params.term,
+                                text: params.term,
+                                newTag: true
+                            }
+                        }
+                    });
                 })
                 .catch(error => {
                     console.error('Error loading stages:', error);
@@ -653,8 +722,25 @@
 
         document.getElementById('addNewStageButton').addEventListener('click', function() {
             const newStageSelect = document.getElementById('newStageSelect');
-            const selectedStageId = newStageSelect.value;
-            const selectedStageText = newStageSelect.options[newStageSelect.selectedIndex].text;
+            const selectedOption = newStageSelect.options[newStageSelect.selectedIndex];
+            const selectedValue = selectedOption.value;
+            
+            // Check if this is a new tag
+            if (selectedValue.startsWith('new:')) {
+                const stageName = selectedValue.replace('new:', '');
+                pendingNewStage = stageName;
+                pendingStageAction = 'add-to-task-stage';
+                
+                // Show the role input modal
+                document.getElementById('newStageName').value = stageName;
+                document.getElementById('displayStageName').textContent = stageName;
+                document.getElementById('stageRoleModal').classList.remove('hidden');
+                return;
+            }
+            
+            const selectedStageId = selectedOption.value;
+            const selectedStageText = selectedOption.text;
+
 
             if (selectedStageId) {
                 // Check if the stage already exists for this task
@@ -721,6 +807,71 @@
                 stageName.style.textDecoration = 'none';
                 stageItem.classList.remove('completed');
             }
+        }
+
+
+        // Handle the stage role form submission
+        document.getElementById('stageRoleForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const stageName = document.getElementById('newStageName').value;
+            const stageRole = document.getElementById('stageRole').value;
+            
+            if (!stageName || !stageRole) {
+                alert('Both stage name and role are required.');
+                return;
+            }
+            
+            // Create the new stage
+            axios.post('/stages', {
+                name: stageName,
+                stage_role: stageRole
+            })
+            .then(response => {
+                const newStage = response.data;
+                closeStageRoleModal();
+                
+                // Handle different contexts
+                if (pendingStageAction === 'add-to-task') {
+                    // Add to task creation form
+                    const stagePositionsContainer = document.getElementById('stagePositionsContainer');
+                    const stageRow = document.createElement('div');
+                    stageRow.className = 'flex items-center mb-2';
+                    stageRow.innerHTML = `
+                        <span class="mr-2">${newStage.name}</span>
+                        <input type="number" placeholder="Position" class="border border-gray-300 rounded-md shadow-sm p-2 focus:ring focus:ring-blue-500" required>
+                        <button type="button" class="ml-2 text-red-500" onclick="removeStage(this, '${newStage.id}')">Remove</button>
+                    `;
+                    stagePositionsContainer.appendChild(stageRow);
+                    addedStages.add(newStage.id.toString());
+                } else if (pendingStageAction === 'add-to-task-stage') {
+                    // Add to existing task
+                    axios.post(`/chat/${currentTaskId}/stages`, { stageId: newStage.id })
+                        .then(response => {
+                            loadTaskStages(currentTaskId);
+                        })
+                        .catch(error => {
+                            console.error('Error adding new stage to task:', error);
+                        });
+                }
+                
+                // Reload stages in both dropdowns
+                loadStages();
+                if (document.getElementById('stageModal').classList.contains('hidden') === false) {
+                    loadStagesForUpdateModal();
+                }
+            })
+            .catch(error => {
+                console.error('Error creating new stage:', error);
+                alert('Failed to create new stage.');
+            });
+        });
+
+        function closeStageRoleModal() {
+            document.getElementById('stageRoleModal').classList.add('hidden');
+            document.getElementById('stageRole').value = '';
+            pendingNewStage = null;
+            pendingStageAction = null;
         }
 
     </script>
