@@ -19,7 +19,10 @@ class StageController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate(['name' => 'required|string']);
+        $request->validate([
+            'name' => 'required|string',
+            'stage_role' => 'required|string'
+        ]);
 
         Stage::create($request->all());
         return redirect()->route('stages.index')->with('success', 'Stage created successfully.');
@@ -32,7 +35,10 @@ class StageController extends Controller
 
     public function update(Request $request, Stage $stage)
     {
-        $request->validate(['name' => 'required|string']);
+        $request->validate([
+            'name' => 'required|string',
+            'stage_role' => 'required|string'
+        ]);
 
         $stage->update($request->all());
         return redirect()->route('stages.index')->with('success', 'Stage updated successfully.');
@@ -52,6 +58,21 @@ class StageController extends Controller
     public function getStage($id)
     {
         $stage = Stage::find($id);
+        return response()->json($stage);
+    }
+
+    public function storeFromAgent(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'stage_role' => 'required|string|max:255'
+        ]);
+        
+        $stage = Stage::create([
+            'name' => $request->name,
+            'stage_role' => $request->stage_role
+        ]);
+        
         return response()->json($stage);
     }
 

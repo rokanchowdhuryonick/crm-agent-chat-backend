@@ -65,6 +65,8 @@ Route::middleware('auth')->group(function () {
         Route::resource('stages', StageController::class);
     });
 
+    Route::post('/stages', [StageController::class, 'storeFromAgent'])->name('stages.store');
+
 
     Route::get('/get-stages', [StageController::class, 'getStages'])->name('stages.get');
     Route::get('/get-stages/{id}', [StageController::class, 'getStage'])->name('stages.get.id');

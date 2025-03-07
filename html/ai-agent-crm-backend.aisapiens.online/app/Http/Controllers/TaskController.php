@@ -6,6 +6,9 @@ use App\Models\Stage;
 use Illuminate\Http\Request;
 use App\Models\Task;
 use App\Models\TaskStage;
+use App\Models\ChatMessage;
+use App\Events\NewMessage;
+
 
 class TaskController extends Controller
 {
@@ -82,6 +85,7 @@ class TaskController extends Controller
         $taskStage = $task->stages()->create([
             'name' => $stage->name,
             'position' => 0, // Default position, you can adjust this logic
+            'stage_role' => $stage->stage_role,
             'is_completed' => false,
         ]);
 
@@ -89,7 +93,7 @@ class TaskController extends Controller
         $chatMessage = ChatMessage::create([
             'chat_session_id' => $task->chat_session_id,
             'sender_id' => auth()->id(),
-            'message' => "🆕 New stage added: {$stage->name}",
+            'message' => "🆕 New stage added: [{$stage->name}] and Now [{$stage->stage_role}] is working.",
             'type' => 'stage',
         ]);
         

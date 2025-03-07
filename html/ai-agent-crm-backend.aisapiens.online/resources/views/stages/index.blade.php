@@ -12,6 +12,7 @@
                 <tr class="bg-gray-100">
                     <th class="py-2 px-4 border-b text-left text-sm font-medium text-gray-700">ID</th>
                     <th class="py-2 px-4 border-b text-left text-sm font-medium text-gray-700">Name</th>
+                    <th class="py-2 px-4 border-b text-left text-sm font-medium text-gray-700">Role</th>
                     <th class="py-2 px-4 border-b text-left text-sm font-medium text-gray-700">Actions</th>
                 </tr>
             </thead>
@@ -20,6 +21,7 @@
                     <tr class="hover:bg-gray-50">
                         <td class="py-2 px-4 border-b text-sm text-gray-600">{{ $stage->id }}</td>
                         <td class="py-2 px-4 border-b text-sm text-gray-600">{{ $stage->name }}</td>
+                        <td class="py-2 px-4 border-b text-sm text-gray-600">{{ $stage->stage_role }}</td>
                         <td class="py-2 px-4 border-b text-sm text-gray-600">
                             <a href="{{ route('stages.edit', $stage) }}" class="text-blue-500 hover:underline">Edit</a>
                             <form action="{{ route('stages.destroy', $stage) }}" method="POST" style="display:inline;">
