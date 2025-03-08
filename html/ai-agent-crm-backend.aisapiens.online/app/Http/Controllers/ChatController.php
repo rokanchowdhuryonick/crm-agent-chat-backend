@@ -122,7 +122,7 @@ class ChatController extends Controller
             return response()->json([
                 'message' => 'Message sent!', 
                 'data' => $message,
-                'attachment_url' => $attachmentPath ? asset('storage/' . $attachmentPath) : null
+                'attachment_url' => $attachmentPath ? asset('public-files/' . $attachmentPath) : null
             ]);
         } catch (\Exception $e) {
             Log::error('Error in sendMessage', [
