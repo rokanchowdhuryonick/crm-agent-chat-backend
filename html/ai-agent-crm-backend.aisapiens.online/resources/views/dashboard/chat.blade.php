@@ -186,8 +186,8 @@
 
         window.Echo = new Echo({
             broadcaster: 'pusher',
-            key: "{{ env('PUSHER_APP_KEY') }}",
-            cluster: "{{ env('PUSHER_APP_CLUSTER') }}",
+            key: '{{ config('broadcasting.connections.pusher.key') }}',
+            cluster: '{{ config('broadcasting.connections.pusher.options.cluster') }}',
             forceTLS: true,
             authEndpoint: '/broadcasting/auth',
             csrfToken: '{{ csrf_token() }}'
