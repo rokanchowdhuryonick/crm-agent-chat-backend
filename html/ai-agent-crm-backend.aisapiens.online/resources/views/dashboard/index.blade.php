@@ -20,25 +20,16 @@
         <div class="bg-white p-4 rounded shadow">
             <h2 class="text-xl font-semibold">Pending Chat Requests</h2>
             @foreach($pendingSessions as $session)
-                <div>
+                <div class="bg-gray-200 p-4 rounded shadow mb-4">
+                    <h3 class="font-semibold">{{ $session->name }}</h3>
                     <p>Customer: {{ $session->customer->name }}</p>
-                    <form method="POST" action="/chat/{{ $session->id }}/accept">
+                    <form method="POST" action="/chat/{{ $session->uuid }}/accept">
                         @csrf
                         <button type="submit" class="bg-green-500 text-white p-2 rounded">Accept</button>
                     </form>
                 </div>
             @endforeach
         </div>
-        {{-- <div class="bg-white p-4 rounded shadow col-span-2">
-            <h2 class="text-xl font-semibold">Active Chats</h2>
-            <div id="chat-window" class="h-64 overflow-y-auto border p-2">
-                <!-- Chat messages will appear here -->
-            </div>
-            <form id="chat-form" class="mt-4">
-                <input type="text" id="message" class="border rounded w-full p-2" placeholder="Type your message...">
-                <button type="submit" class="bg-blue-500 text-white p-2 rounded mt-2">Send</button>
-            </form>
-        </div> --}}
     </div>
     
     

@@ -159,3 +159,21 @@ body {
     color: #e53e3e;
     cursor: pointer;
 }
+
+.attachment-container {
+    margin-top: 8px;
+    max-width: 100%;
+}
+
+.message-attachment {
+    max-width: 250px;
+    max-height: 200px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.attachment-preview {
+    margin-top: 8px;
+    max-width: 100%;
+    text-align: center;
+}
