@@ -44,6 +44,12 @@ if [ -f "package.json" ]; then
     fi
 fi
 
+# Create storage symbolic link if it doesn't exist
+if [ ! -L "/var/www/html/ai-agent-crm-backend.aisapiens.online/public/storage" ]; then
+    echo "Creating storage symbolic link..."
+    php artisan storage:link --force
+fi
+
 # Run Laravel commands based on the environment
 if [ "$APP_ENV" = "production" ]; then
     php artisan config:cache
