@@ -17,27 +17,27 @@ use Illuminate\Support\Facades\Hash;
 
 class ChatController extends Controller
 {
-    public function acceptChat(Request $request, $sessionId)
+    public function acceptChat(Request $request, $sessionUuid)
     {
         $user = auth()->guard('web')->user(); // Ensure using 'web' guard
         if (!$user) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $session = ChatSession::findOrFail($sessionId);
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
         $session->update(['agent_id' => $user->id, 'status' => 'accepted']);
 
         // Reassign all system messages (those with null sender_id) to the accepting agent
-        ChatMessage::where('chat_session_id', $sessionId)
+        ChatMessage::where('chat_session_id', $session->id)
         ->whereNull('sender_id')
         ->update(['sender_id' => $user->id]);
 
         // Also assign the task to this agent
-        Task::where('chat_session_id', $sessionId)
+        Task::where('chat_session_id', $session->id)
         ->whereNull('agent_id')
         ->update(['agent_id' => $user->id]);
 
-        return redirect()->route('active.chats')->with('success', 'Chat request accepted');
+        return redirect()->route('chat.view', ['sessionUuid' => $sessionUuid])->with('success', 'Chat request accepted');
 
         // return response()->json(['message' => 'Chat accepted', 'session' => $session]);
     }
@@ -58,31 +58,54 @@ class ChatController extends Controller
         return response()->json(['session' => $session]);
     }
 
-    public function sendMessage(Request $request)
+    public function sendMessage(Request $request, $sessionUuid)
     {
         try {
-            $request->validate([
-                'chat_session_id' => 'required|exists:chat_sessions,id',
-                'message' => 'required_without:attachment|string',
-                'attachment' => 'nullable|string',
-                'type' => 'required|in:text,image,video,link,stage',
-            ]);
-    
+            
             $user = auth('api')->user() ?? auth('web')->user();
-    
+            
             if (!$user) {
                 return response()->json(['error' => 'Unauthorized'], 401);
             }
 
+            // Validate request
+            $request->validate([
+                // 'chat_session_id' => 'required|exists:chat_sessions,id',
+                'message' => 'required_without:attachment|string',
+                'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi|max:4096', // 4MB limit
+                'type' => 'required|in:text,image,video,link,stage',
+            ]);
+
             // Get the chat session
-            $chatSession = ChatSession::findOrFail($request->chat_session_id);
-    
+            // $chatSession = ChatSession::findOrFail($request->chat_session_id);
+            $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+            $request->merge(['chat_session_id' => $chatSession->id]);
+
+            // Handle file upload if present
+            $attachmentPath = null;
+            if ($request->hasFile('attachment')) {
+                $file = $request->file('attachment');
+                $fileName = time() . '_' . $file->getClientOriginalName();
+                
+                // Determine file type for proper directory
+                $fileType = strpos($file->getMimeType(), 'image') !== false ? 'images' : 'videos';
+                
+                // Store in public storage
+                $attachmentPath = $file->storeAs(
+                    "chat_attachments/{$fileType}/{$chatSession->id}", 
+                    $fileName, 
+                    'public'
+                );
+            }
+
+
+            // Create the message
             $message = ChatMessage::create([
                 'chat_session_id' => $request->chat_session_id,
                 'sender_id' => $user->id,
                 'message' => $request->message,
-                'attachment' => $request->attachment,
-                'type' => $request->type,
+                'attachment' => $attachmentPath,
+                'type' => $request->input('type', $attachmentPath ? ($fileType ?? 'image') : 'text'),
             ]);
     
             Log::info('Attempting to broadcast message', ['message_id' => $message->id]);
@@ -96,12 +119,24 @@ class ChatController extends Controller
                 $this->handleCustomerAutoReply($chatSession);
             }
     
-            return response()->json(['message' => 'Message sent!', 'data' => $message]);
+            return response()->json([
+                'message' => 'Message sent!', 
+                'data' => $message,
+                'attachment_url' => $attachmentPath ? asset('storage/' . $attachmentPath) : null
+            ]);
         } catch (\Exception $e) {
             Log::error('Error in sendMessage', [
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString()
             ]);
+            // Return detailed error for validation exceptions
+            if ($e instanceof \Illuminate\Validation\ValidationException) {
+                return response()->json([
+                    'error' => 'Validation failed',
+                    'errors' => $e->errors()
+                ], 422);
+            }
+            
             return response()->json(['error' => 'Failed to send message'], 500);
         }
     }
@@ -165,7 +200,7 @@ class ChatController extends Controller
 
     public function getCustomerChatSessions()
     {
-        $user = JWTAuth::user();
+        $user = auth('api')->user();
         $chats = ChatSession::where('customer_id', $user->id)->get();
         return response()->json($chats);
     }
@@ -176,13 +211,14 @@ class ChatController extends Controller
         return response()->json($chat);
     }
 
-    public function getChatMessages($id)
+    public function getChatMessages($sessionUuid)
     {
         // Retrieve the chat session to get the customer_id
-        $chatSession = ChatSession::findOrFail($id);
+        
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
 
         // Get messages for the chat session
-        $messages = ChatMessage::where('chat_session_id', $id)
+        $messages = ChatMessage::where('chat_session_id', $session->id)
             ->orderBy('created_at', 'asc')
             ->with(['sender' => function ($query) {
                 $query->select('id', 'name'); // Select only id and name
@@ -191,7 +227,8 @@ class ChatController extends Controller
         // Add customer_id to the response
         return response()->json([
             'messages' => $messages,
-            'customer_id' => $chatSession->customer_id,
+            'customer_id' => $session->customer_id,
+            'session_name' => $session->name,
         ]);
     }
 
@@ -217,6 +254,19 @@ class ChatController extends Controller
     {
         $tasks = Task::where('chat_session_id', $sessionId)->with('stages')->get();
         return response()->json($tasks);
+    }
+
+    public function getChatSessionDetails($sessionUuid)
+    {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        return response()->json($session);
+    }
+
+    public function updateChatSessionName(Request $request, $sessionUuid)
+    {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $session->update(['name' => $request->name]);
+        return response()->json(['session' => $session]);
     }
 
 

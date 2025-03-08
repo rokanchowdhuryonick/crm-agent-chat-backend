@@ -8,12 +8,16 @@ use App\Models\Task;
 use App\Models\TaskStage;
 use App\Models\ChatMessage;
 use App\Events\NewMessage;
+use App\Models\ChatSession;
 
 
 class TaskController extends Controller
 {
-    public function createTask(Request $request, $sessionId)
+    public function createTask(Request $request, $sessionUuid)
     {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $request->merge(['chat_session_id' => $session->id]);
+
         $request->validate([
             'name' => 'required|string',
             'stages' => 'required|array',
@@ -56,9 +60,11 @@ class TaskController extends Controller
         return response()->json(['task' => $task]);
     }
 
-    public function getTasks($sessionId)
+    public function getTasks($sessionUuid)
     {
-        $tasks = Task::where('chat_session_id', $sessionId)
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+
+        $tasks = Task::where('chat_session_id', $session->id)
             ->with(['stages' => function ($query) {
                 $query->orderBy('position'); // Order stages by position
             }])

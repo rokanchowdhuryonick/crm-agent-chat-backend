@@ -22,7 +22,9 @@
 
 <div class="flex">
 <div class="w-2/3 p-4">
-    <h1 class="text-2xl font-bold mb-4">Chat Session #{{ $chatSession->id }}</h1>
+    <h1 class="text-2xl font-bold mb-4">
+    {{ $chatSession->name ?? 'Chat Session ' . $chatSession->uuid }}
+    </h1>
     {{-- <div id="chatBox" class="bg-white p-4 rounded shadow mb-4" style="height: 300px; overflow-y: auto;">
         <!-- Messages will load here -->
     </div> --}}
@@ -172,6 +174,10 @@
     <script>
         // Use the dynamic chat session ID
         const chatSessionId = {{ $chatSession->id }};
+        const chatSessionUuid = '{{ $chatSession->uuid }}';
+
+
+        // Use the dynamic customer ID
         const customerId = {{ $chatSession->customer_id }}; // Pass the customer ID to JavaScript
 
         let pendingNewStage = null;
@@ -203,7 +209,7 @@
         });
         
         // Subscribe to the private channel for this chat session
-        const channel = Echo.private(`chat.${chatSessionId}`);
+        const channel = Echo.private(`chat.${chatSessionUuid}`);
 
         channel.listen('.NewMessage', (e) => {
             console.log('New message received:', e.message);
@@ -224,33 +230,49 @@
                 // Regular message
                 const messageDiv = document.createElement('div');
                 messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
+                
+                // Handle attachment display based on type
+                let attachmentHTML = '';
+                if (e.message.attachment) {
+                    const attachmentUrl = `/public-files/${e.message.attachment}`;
+                    if (e.message.type === 'image') {
+                        attachmentHTML = `
+                            <div class="attachment-container">
+                                <a href="${attachmentUrl}" target="_blank">
+                                    <img src="${attachmentUrl}" class="message-attachment">
+                                </a>
+                            </div>`;
+                    } else if (e.message.type === 'video') {
+                        attachmentHTML = `
+                            <div class="attachment-container">
+                                <a href="${attachmentUrl}" target="_blank">
+                                    <video controls class="message-attachment">
+                                        <source src="${attachmentUrl}">
+                                    </video>
+                                </a>
+                            </div>`;
+                    }
+                }
+
                 messageDiv.innerHTML = `
                     <strong>${e.message.sender_id === customerId ? e.message.sender.name : 'AI Agent'}</strong>
-                    <p>${e.message.message}</p>
+                    ${e.message.message ? `<p>${e.message.message}</p>` : ''}
+                    ${attachmentHTML}
                     <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
                 `;
                 chatBox.appendChild(messageDiv);
             }
 
-
-            // const messageDiv = document.createElement('div');
-            // messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
-            // messageDiv.innerHTML = `
-            //     <strong>${e.message.sender_id === customerId ? e.message.sender.name: 'AI Agent'}</strong>
-            //     <p>${e.message.message}</p>
-            //     <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
-            // `;
-            // chatBox.appendChild(messageDiv);
             chatBox.scrollTop = chatBox.scrollHeight; // Scroll to the bottom
         });
 
         channel.subscribed(() => {
-            console.log('Subscribed to channel: chat.' + chatSessionId);
+            console.log('Subscribed to channel: chat.' + chatSessionUuid);
         });
 
         function loadMessages() {
             showMessageLoading(); // Show loading spinner for messages
-            axios.get(`/chat/${chatSessionId}/messages`)
+            axios.get(`/chat/${chatSessionUuid}/messages`)
                 .then(response => {
                     const chatBox = document.getElementById('chatBox');
                     chatBox.innerHTML = ''; // Clear existing messages
@@ -264,7 +286,7 @@
                             const messageDiv = document.createElement('div');
                             messageDiv.className = 'message stage';
                             messageDiv.innerHTML = `
-                                <code>Triggered By: ${message.message.sender_id? message.message.sender.name :'NULL'}</code>
+                                <code>Triggered By: ${message.sender_id? message.sender.name :'NULL'}</code>
                                 <p>${message.message}</p>
                                 <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
                             `;
@@ -273,9 +295,37 @@
                             // Regular message
                             const messageDiv = document.createElement('div');
                             messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
+
+                            // Handle attachment display based on type
+                            let attachmentHTML = '';
+                            if (message.attachment) {
+                                // const attachmentUrl = `/storage/${message.attachment}`;
+                                const attachmentUrl = `/public-files/${message.attachment}`;
+
+                                if (message.type === 'image') {
+                                    attachmentHTML = `
+                                        <div class="attachment-container">
+                                            <a href="${attachmentUrl}" target="_blank">
+                                                <img src="${attachmentUrl}" class="message-attachment">
+                                            </a>
+                                        </div>`;
+                                } else if (message.type === 'video') {
+                                    attachmentHTML = `
+                                        <div class="attachment-container">
+                                            <a href="${attachmentUrl}" target="_blank">
+                                                <video controls class="message-attachment">
+                                                    <source src="${attachmentUrl}">
+                                                </video>
+                                            </a>
+                                        </div>`;
+                                }
+                            }
+
+
                             messageDiv.innerHTML = `
                                 <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
-                                <p>${message.message}</p>
+                                ${message.message ? `<p>${message.message}</p>` : ''}
+                                ${attachmentHTML}
                                 <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
                             `;
                             chatBox.appendChild(messageDiv);
@@ -297,8 +347,10 @@
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('chatForm').addEventListener('submit', function(e) {
                 e.preventDefault();
-                const message = document.getElementById('message').value;
-                const attachment = document.getElementById('attachment').files[0];
+                const messageInput = document.getElementById('message');
+                const message = messageInput.value;
+                const attachmentInput = document.getElementById('attachment');
+                const attachment = attachmentInput.files[0];
                 
                 if (!message.trim() && !attachment) return; // Don't send empty messages
                 
@@ -308,9 +360,23 @@
                 const messageDiv = document.createElement('div');
                 messageDiv.id = tempMessageId;
                 messageDiv.className = 'message agent';
+
+                // Add preview of attachment if it exists
+                let attachmentPreview = '';
+                if (attachment) {
+                    const isImage = attachment.type.startsWith('image/');
+                    if (isImage) {
+                        const objectURL = URL.createObjectURL(attachment);
+                        attachmentPreview = `<div class="attachment-preview"><img src="${objectURL}" style="max-width: 200px; max-height: 200px;"></div>`;
+                    } else {
+                        attachmentPreview = `<div class="attachment-preview"><span>📎 ${attachment.name}</span></div>`;
+                    }
+                }
+
                 messageDiv.innerHTML = `
                     <strong>AI Agent</strong>
                     <p>${message}</p>
+                    ${attachmentPreview}
                     <span class="timestamp">${new Date().toLocaleString()}</span>
                     <span class="sending-indicator">Sending...</span>
                 `;
@@ -318,22 +384,23 @@
                 chatBox.scrollTop = chatBox.scrollHeight;
                 
                 // Clear input fields immediately
-                document.getElementById('message').value = '';
-                document.getElementById('attachment').value = '';
+                messageInput.value = '';
+                attachmentInput.value = '';
                 
                 // Then send the message to the server
                 const formData = new FormData();
-                formData.append('chat_session_id', chatSessionId);
-                formData.append('message', message);
+                // formData.append('chat_session_id', chatSessionId);
+                if (message) formData.append('message', message);
+                if (attachment) formData.append('attachment', attachment);
                 
+                // Determine message type based on attachment
+                let messageType = 'text';
                 if (attachment) {
-                    formData.append('attachment', attachment);
-                    formData.append('type', attachment.type.split('/')[0]);
-                } else {
-                    formData.append('type', 'text');
+                    messageType = attachment.type.startsWith('image/') ? 'image' : 'video';
                 }
+                formData.append('type', messageType);
                 
-                axios.post(`/chat/${chatSessionId}/send`, formData, {
+                axios.post(`/chat/${chatSessionUuid}/send`, formData, {
                     headers: {
                         'Content-Type': 'multipart/form-data'
                     }
@@ -343,6 +410,23 @@
                     if (sentMessage) {
                         const indicator = sentMessage.querySelector('.sending-indicator');
                         if (indicator) indicator.remove();
+                        // If there was an attachment, replace the preview with the actual image/video
+                        if (response.data.attachment_url) {
+                            const attachmentPreview = sentMessage.querySelector('.attachment-preview');
+                            if (attachmentPreview) {
+                                if (messageType === 'image') {
+                                    attachmentPreview.innerHTML = `<a href="${response.data.attachment_url}" target="_blank">
+                                        <img src="${response.data.attachment_url}" style="max-width: 200px; max-height: 200px;">
+                                    </a>`;
+                                } else {
+                                    attachmentPreview.innerHTML = `<a href="${response.data.attachment_url}" target="_blank">
+                                        <video controls style="max-width: 200px; max-height: 200px;">
+                                            <source src="${response.data.attachment_url}" type="${attachment.type}">
+                                        </video>
+                                    </a>`;
+                                }
+                            }
+                        }
                     }
                 }).catch(error => {
                     // Show error state on the message
@@ -375,7 +459,7 @@
             
             // Prepare form data
             const formData = new FormData();
-            formData.append('chat_session_id', chatSessionId);
+            // formData.append('chat_session_id', chatSessionId);
             formData.append('message', message);
             
             if (attachment) {
@@ -386,7 +470,7 @@
             }
             
             // Try sending again
-            axios.post(`/chat/${chatSessionId}/send`, formData, {
+            axios.post(`/chat/${chatSessionUuis}/send`, formData, {
                 headers: {
                     'Content-Type': 'multipart/form-data'
                 }
@@ -414,7 +498,7 @@
 
         function loadTasks() {
             showTaskLoading(); // Show loading spinner for tasks
-            axios.get(`/chat/${chatSessionId}/tasks`)
+            axios.get(`/chat/${chatSessionUuid}/tasks`)
                 .then(response => {
                     const taskList = document.getElementById('taskList');
                     taskList.innerHTML = ''; // Clear existing tasks
@@ -640,7 +724,7 @@
             stagesWithPositions.push({ name: stageName, position: parseInt(position) });
         });
 
-        axios.post(`/chat/${chatSessionId}/tasks`, { name: taskName, stages: stagesWithPositions })
+        axios.post(`/chat/${sessionUuid}/tasks`, { name: taskName, stages: stagesWithPositions })
             .then(response => {
                 loadTasks(); // Reload tasks after creating a new task
                 closeModal(); // Close the modal
