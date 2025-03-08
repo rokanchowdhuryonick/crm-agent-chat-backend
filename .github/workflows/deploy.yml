@@ -66,15 +66,41 @@ jobs:
       - name: Send notification on success
         if: success()
         run: |
-          curl -X POST "${{ secrets.NOTIFICATION_WEBHOOK }}" \
+          curl -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
           -H "Content-Type: application/json" \
-          -d '{"text":"✅ Deployment to ${{ steps.set-env.outputs.ENVIRONMENT }} successful"}'
+          -d '{
+            "embeds": [{
+              "title": "✅ Deployment Successful",
+              "color": 3066993,
+              "fields": [
+                {"name": "Environment", "value": "${{ steps.set-env.outputs.ENVIRONMENT }}", "inline": true},
+                {"name": "URL", "value": "${{ steps.set-env.outputs.APP_URL }}", "inline": true},
+                {"name": "Repository", "value": "${{ github.repository }}", "inline": true},
+                {"name": "Branch", "value": "${GITHUB_REF#refs/heads/}", "inline": true},
+                {"name": "Commit", "value": "[${{ github.sha }}](https://github.com/${{ github.repository }}/commit/${{ github.sha }})", "inline": true}
+              ],
+              "footer": {"text": "Deployed at ${{ github.event.repository.updated_at }}"}
+            }]
+          }'
         continue-on-error: true
-      
+
       - name: Send notification on failure
         if: failure()
         run: |
-          curl -X POST "${{ secrets.NOTIFICATION_WEBHOOK }}" \
+          curl -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" \
           -H "Content-Type: application/json" \
-          -d '{"text":"❌ Deployment to ${{ steps.set-env.outputs.ENVIRONMENT }} failed"}'
+          -d '{
+            "embeds": [{
+              "title": "❌ Deployment Failed",
+              "color": 15158332,
+              "fields": [
+                {"name": "Environment", "value": "${{ steps.set-env.outputs.ENVIRONMENT }}", "inline": true},
+                {"name": "URL", "value": "${{ steps.set-env.outputs.APP_URL }}", "inline": true},
+                {"name": "Repository", "value": "${{ github.repository }}", "inline": true},
+                {"name": "Branch", "value": "${GITHUB_REF#refs/heads/}", "inline": true},
+                {"name": "Commit", "value": "[${{ github.sha }}](https://github.com/${{ github.repository }}/commit/${{ github.sha }})", "inline": true}
+              ],
+              "footer": {"text": "Failed at ${{ github.event.repository.updated_at }}"}
+            }]
+          }'
         continue-on-error: true
