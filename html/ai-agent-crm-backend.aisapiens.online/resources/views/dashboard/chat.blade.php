@@ -245,6 +245,7 @@
                                 <a href="${attachmentUrl}" target="_blank">
                                     <video controls class="message-attachment">
                                         <source src="${attachmentUrl}">
+                                        Your browser does not support the video tag.
                                     </video>
                                 </a>
                             </div>`;
@@ -312,6 +313,7 @@
                                             <a href="${attachmentUrl}" target="_blank">
                                                 <video controls class="message-attachment">
                                                     <source src="${attachmentUrl}">
+                                                    Your browser does not support the video tag.
                                                 </video>
                                             </a>
                                         </div>`;
