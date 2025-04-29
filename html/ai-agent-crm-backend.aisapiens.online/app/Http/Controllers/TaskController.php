@@ -136,13 +136,15 @@ class TaskController extends Controller
 
         // Broadcast the message
         broadcast(new NewMessage($chatMessage));
+        
+        // Dispatch the stage status change event
+        event(new StageStatusChanged($stage, $request->is_completed));
 
         // Check if all stages are completed
         $task = $stage->task;
         $allStagesCompleted = $task->stages()->where('is_completed', false)->count() === 0;
 
         $task->update(['status' => $allStagesCompleted ? 'completed' : 'ongoing']);
-
 
         return response()->json(['message' => 'Stage status updated successfully.']);
     }
