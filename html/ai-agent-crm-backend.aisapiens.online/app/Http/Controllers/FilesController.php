@@ -11,21 +11,27 @@ class FilesController extends Controller
     public function serveWithCache($path)
     {
         // Check if file exists in public storage
-        if (!Storage::disk('public')->exists($path)) {
+        if (!Storage::disk('gcs')->exists($path)) {
             abort(404);
         }
 
         // Get the file path
-        $filePath = Storage::disk('public')->path($path);
+        // $filePath = Storage::disk('gcs')->path($path);
         
         // Determine MIME type
-        $mimeType = Storage::disk('public')->mimeType($path);
+        $mimeType = Storage::disk('gcs')->mimeType($path);
         
         // Return file with caching headers
-        return response()->file($filePath, [
-            'Content-Type' => $mimeType,
+        // return response()->file($filePath, [
+        //     'Content-Type' => $mimeType,
+        //     'Cache-Control' => 'public, max-age=2592000', // 1 Month
+        //     'Expires' => gmdate('D, d M Y H:i:s \G\M\T', time() + 2592000),
+        // ]);
+        // Stream the file from GCS with cache headers
+        return Storage::disk('gcs')->response($path, null, [
+            'Content-Type'  => $mimeType,
             'Cache-Control' => 'public, max-age=2592000', // 1 Month
-            'Expires' => gmdate('D, d M Y H:i:s \G\M\T', time() + 2592000),
+            'Expires'       => gmdate('D, d M Y H:i:s \G\M\T', time() + 2592000),
         ]);
     }
 }
