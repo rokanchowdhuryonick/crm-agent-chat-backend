@@ -75,7 +75,7 @@ class ChatController extends Controller
             $request->validate([
                 // 'chat_session_id' => 'required|exists:chat_sessions,id',
                 'message' => 'required_without:attachment|string',
-                'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi|max:4096', // 4MB limit
+                'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi|max:1048576', // 4MB limit 4096
                 'type' => 'required|in:text,image,video,link,stage',
             ]);
 
