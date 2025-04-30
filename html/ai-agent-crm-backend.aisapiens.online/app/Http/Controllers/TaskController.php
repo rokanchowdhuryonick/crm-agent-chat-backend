@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\StageStatusChanged;
 use App\Models\Stage;
 use Illuminate\Http\Request;
 use App\Models\Task;
@@ -32,7 +33,7 @@ class TaskController extends Controller
         }
     
         $task = Task::create([
-            'chat_session_id' => $sessionId,
+            'chat_session_id' => $session->id,
             'agent_id' => $user->id,
             'name' => $request->name,
             'status' => 'ongoing', // Set default status

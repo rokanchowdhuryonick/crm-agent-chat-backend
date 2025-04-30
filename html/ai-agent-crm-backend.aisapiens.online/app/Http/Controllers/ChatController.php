@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\NewChatSession;
 use App\Events\NewMessage;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
@@ -15,6 +16,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage; // Add Storage facade
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\File;
 
 
 class ChatController extends Controller
@@ -283,6 +285,176 @@ class ChatController extends Controller
         $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
         $session->update(['name' => $request->name]);
         return response()->json(['session' => $session]);
+    }
+
+
+    public function uploadChunk(Request $request, $sessionUuid)
+    {
+        $user = auth('api')->user() ?? auth('web')->user();
+        if (! $user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+
+        // Resumable.js fields
+        $chunkNumber = $request->input('resumableChunkNumber');
+        $totalChunks = $request->input('resumableTotalChunks');
+        $identifier = $request->input('resumableIdentifier');
+        $filename = $request->input('resumableFilename');
+        $type = $request->input('type', 'video');
+        $message = $request->input('message', '');
+
+        // Sanitize identifier and filename
+        $safeIdentifier = basename($identifier);
+        $safeFilename = basename($filename);
+
+        if (empty($safeIdentifier) || $safeIdentifier === '.' || $safeIdentifier === '..') {
+             return response()->json(['error' => 'Invalid identifier'], 400);
+        }
+        if (empty($safeFilename) || $safeFilename === '.' || $safeFilename === '..') {
+             return response()->json(['error' => 'Invalid filename'], 400);
+        }
+
+        // Define base resumable directory path
+        $baseResumablePath = storage_path('app' . DIRECTORY_SEPARATOR . 'resumable');
+
+        // Define temp directory for this specific upload's chunks
+        $tempDir = $baseResumablePath . DIRECTORY_SEPARATOR . $safeIdentifier;
+
+        // Ensure the base resumable directory exists and is writable
+        if (!File::isDirectory($baseResumablePath)) {
+            try {
+                File::makeDirectory($baseResumablePath, 0775, true); // Create base dir recursively
+            } catch (\Exception $e) {
+                 Log::error("Failed to create base resumable directory.", ['path' => $baseResumablePath, 'error' => $e->getMessage()]);
+                 return response()->json(['error' => 'Server configuration error (base dir creation).'], 500);
+            }
+        } elseif (!File::isWritable($baseResumablePath)) {
+             Log::error("Base resumable directory is not writable.", ['path' => $baseResumablePath]);
+             return response()->json(['error' => 'Server configuration error (base dir permissions).'], 500);
+        }
+
+        // Now, ensure the specific identifier directory exists within the base directory
+        if (!File::isDirectory($tempDir)) {
+             try {
+                 File::makeDirectory($tempDir, 0775, true); // Create identifier-specific dir
+             } catch (\Exception $e) {
+                 Log::error("Failed to create specific resumable directory.", ['path' => $tempDir, 'error' => $e->getMessage()]);
+                 return response()->json(['error' => 'Failed to create temporary directory.'], 500);
+             }
+        }
+
+        // Save chunk
+        $chunk = $request->file('file');
+        if (!$chunk || !$chunk->isValid()) {
+            return response()->json(['error' => 'Invalid file chunk'], 400);
+        }
+        $chunkFilename = "chunk.part{$chunkNumber}";
+        try {
+            $chunk->move($tempDir, $chunkFilename);
+        } catch (\Exception $e) {
+             Log::error("Failed to move chunk.", ['tempDir' => $tempDir, 'chunkFilename' => $chunkFilename, 'error' => $e->getMessage()]);
+             return response()->json(['error' => 'Failed to save chunk.'], 500);
+        }
+
+
+        // If last chunk, assemble file
+        if ($chunkNumber == $totalChunks) {
+            $finalPath = $tempDir . DIRECTORY_SEPARATOR . $safeFilename;
+            $out = fopen($finalPath, "wb");
+            if (!$out) {
+                 Log::error("Failed to open final file for writing.", ['path' => $finalPath]);
+                 // Attempt cleanup
+                 File::deleteDirectory($tempDir);
+                 return response()->json(['error' => 'Failed to assemble file.'], 500);
+            }
+
+            $assemblySuccessful = true;
+            for ($i = 1; $i <= $totalChunks; $i++) {
+                $chunkFile = $tempDir . DIRECTORY_SEPARATOR . "chunk.part{$i}";
+                if (!file_exists($chunkFile)) {
+                     Log::error("Missing chunk file during assembly.", ['path' => $chunkFile]);
+                     $assemblySuccessful = false; break;
+                }
+                $in = fopen($chunkFile, "rb");
+                if (!$in) {
+                     Log::error("Failed to open chunk file for reading.", ['path' => $chunkFile]);
+                     $assemblySuccessful = false; break;
+                }
+                if (stream_copy_to_stream($in, $out) === false) {
+                    Log::error("Failed to copy chunk stream.", ['path' => $chunkFile]);
+                    fclose($in);
+                    $assemblySuccessful = false; break;
+                }
+                fclose($in);
+                unlink($chunkFile); // Delete chunk after appending
+            }
+            fclose($out);
+
+            if (!$assemblySuccessful) {
+                // Clean up partial file and directory if assembly failed
+                if (file_exists($finalPath)) unlink($finalPath);
+                File::deleteDirectory($tempDir); // Attempt to delete the directory and remaining chunks
+                return response()->json(['error' => 'Failed during file assembly.'], 500);
+            }
+
+
+            // Upload to GCS
+            $gcsDir = 'chat_attachments' . DIRECTORY_SEPARATOR . ($type === 'image' ? 'images' : 'videos') . DIRECTORY_SEPARATOR . $chatSession->id;
+            $gcsFilename = time() . '_' . md5($safeFilename) . '.' . pathinfo($safeFilename, PATHINFO_EXTENSION);
+            $gcsPath = $gcsDir . DIRECTORY_SEPARATOR . $gcsFilename;
+            // Ensure forward slashes for GCS path consistency
+            $gcsPathForStorage = str_replace(DIRECTORY_SEPARATOR, '/', $gcsPath);
+
+
+            try {
+                $gcsFileStream = fopen($finalPath, 'rb');
+                if (!$gcsFileStream) {
+                     throw new \Exception("Failed to open final file for GCS upload.");
+                }
+                // Use the path with forward slashes for GCS
+                Storage::disk('gcs')->put($gcsPathForStorage, $gcsFileStream, ['visibility' => 'public']);
+                if (is_resource($gcsFileStream)) {
+                    fclose($gcsFileStream);
+                }
+            } catch (\Exception $e) {
+                Log::error('GCS Upload Exception from chunk', [
+                    'message' => $e->getMessage(),
+                    'trace'   => $e->getTraceAsString(),
+                    'finalPath' => $finalPath,
+                    'gcsPath' => $gcsPathForStorage,
+                ]);
+                // Clean up local file and directory
+                if (file_exists($finalPath)) unlink($finalPath);
+                File::deleteDirectory($tempDir);
+                return response()->json(['error' => 'Failed to upload to storage.'], 500);
+            }
+
+            // Clean up local file and directory after successful upload
+            if (file_exists($finalPath)) unlink($finalPath);
+            File::deleteDirectory($tempDir);
+
+
+            // Save message
+            $chatMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => $user->id,
+                'message' => $message,
+                'attachment' => $gcsPathForStorage, // Store the GCS path with forward slashes
+                'type' => $type,
+            ]);
+
+            // Broadcast event
+            broadcast(new NewMessage($chatMessage->load('sender')))->toOthers();
+
+            // Return attachment URL
+            $attachmentUrl = url('/public-files/' . ltrim($gcsPathForStorage, '/'));
+            return response()->json(['attachment_url' => $attachmentUrl, 'message_data' => $chatMessage->load('sender')]);
+        }
+
+        // Not last chunk, just acknowledge
+        return response()->json(['chunk' => $chunkNumber, 'status' => 'uploaded']);
     }
 
 

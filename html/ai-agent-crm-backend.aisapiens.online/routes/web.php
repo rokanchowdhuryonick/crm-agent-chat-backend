@@ -47,6 +47,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/chat/{sessionUuid}', [DashboardController::class, 'chatView'])->name('chat.view');
     Route::post('/chat/{sessionUuid}/send', [ChatController::class, 'sendMessage']);
+    Route::post('/chat/{sessionUuid}/upload-chunk', [ChatController::class, 'uploadChunk']);
+
     Route::post('/chat/{sessionUuid}/accept', [ChatController::class, 'acceptChat']);
     // Route::post('/chat/{sessionId}/update-status', [ChatController::class, 'updateTaskStatus']);
     Route::get('/chat/{sessionUuid}/messages', [ChatController::class, 'getChatMessages']);

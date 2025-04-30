@@ -52,6 +52,7 @@
         @csrf
         <input type="text" id="message" name="message" placeholder="Type your message..." class="border rounded w-full p-2" required>
         <input type="file" id="attachment" name="attachment" class="border rounded ml-2 p-2" accept="image/*,video/*">
+        
         <button type="submit" class="bg-blue-500 text-white p-2 rounded ml-2">Send</button>
     </form>
 </div>
@@ -135,6 +136,8 @@
 </div>
 
     @section('scripts')
+
+    <script src="https://cdn.jsdelivr.net/npm/resumablejs@1/resumable.js"></script>
 
     <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
@@ -957,6 +960,107 @@
             pendingStageAction = null;
         }
 
+    </script>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Only allow video/image files
+        const allowedTypes = ['video/', 'image/'];
+    
+        // Initialize Resumable.js
+        const r = new Resumable({
+            target: `/chat/${chatSessionUuid}/upload-chunk`,
+            query: {_token: '{{ csrf_token() }}'}, // Laravel CSRF
+            chunkSize: 5 * 1024 * 1024, // 5MB per chunk
+            simultaneousUploads: 1,
+            testChunks: false,
+            throttleProgressCallbacks: 1,
+            maxFiles: 1,
+            maxFileSize: 1024 * 1024 * 1024, // 1GB
+            fileType: ['mp4','mov','avi','mkv','webm','jpg','jpeg','png','gif']
+        });
+    
+        // Assign browse button
+        r.assignBrowse(document.getElementById('attachment'));
+    
+        // Show progress bar under the message being sent
+        r.on('fileAdded', function(file) {
+            // Hide the normal form submit
+            document.getElementById('chatForm').onsubmit = (e) => e.preventDefault();
+    
+            // Show optimistic UI message
+            const chatBox = document.getElementById('chatBox');
+            const tempId = 'msg-' + Date.now();
+            const message = document.getElementById('message').value;
+            let preview = '';
+            if (file.file.type.startsWith('image/')) {
+                preview = `<img src="${URL.createObjectURL(file.file)}" style="max-width:200px;max-height:200px;">`;
+            } else {
+                preview = `<span>📎 ${file.file.name}</span>`;
+            }
+            chatBox.insertAdjacentHTML('beforeend', `
+                <div id="${tempId}" class="message agent">
+                    <strong>AI Agent</strong>
+                    <p>${message}</p>
+                    <div class="attachment-preview">${preview}</div>
+                    <div class="progress-container"><progress value="0" max="100" style="width:200px;"></progress> <span class="progress-label">0%</span></div>
+                    <span class="sending-indicator">Uploading...</span>
+                </div>
+            `);
+            chatBox.scrollTop = chatBox.scrollHeight;
+    
+            // Start upload
+            r.opts.query.message = message;
+            r.opts.query.type = file.file.type.startsWith('image/') ? 'image' : 'video';
+            r.opts.query.temp_id = tempId;
+            r.upload();
+        });
+    
+        r.on('fileProgress', function(file) {
+            // Update progress bar
+            const tempId = r.opts.query.temp_id;
+            const progress = Math.floor(file.progress() * 100);
+            const progressBar = document.querySelector(`#${tempId} .progress-container progress`);
+            const progressLabel = document.querySelector(`#${tempId} .progress-label`);
+            if (progressBar && progressLabel) {
+                progressBar.value = progress;
+                progressLabel.textContent = progress + '%';
+            }
+        });
+    
+        r.on('fileSuccess', function(file, response) {
+            const tempId = r.opts.query.temp_id;
+            const sentMessage = document.getElementById(tempId);
+            if (sentMessage) {
+                sentMessage.querySelector('.sending-indicator').remove();
+                sentMessage.querySelector('.progress-container').remove();
+                // Replace preview with actual link
+                const res = JSON.parse(response);
+                if (res.attachment_url) {
+                    const preview = sentMessage.querySelector('.attachment-preview');
+                    if (r.opts.query.type === 'image') {
+                        preview.innerHTML = `<a href="${res.attachment_url}" target="_blank"><img src="${res.attachment_url}" style="max-width:200px;max-height:200px;"></a>`;
+                    } else {
+                        preview.innerHTML = `<a href="${res.attachment_url}" target="_blank"><video controls style="max-width:200px;max-height:200px;"><source src="${res.attachment_url}"></video></a>`;
+                    }
+                }
+            }
+            // Reset form
+            document.getElementById('message').value = '';
+            document.getElementById('attachment').value = '';
+            document.getElementById('chatForm').onsubmit = null;
+        });
+    
+        r.on('fileError', function(file, message) {
+            const tempId = r.opts.query.temp_id;
+            const sentMessage = document.getElementById(tempId);
+            if (sentMessage) {
+                sentMessage.querySelector('.sending-indicator').textContent = 'Failed to upload. Tap to retry.';
+                sentMessage.querySelector('.sending-indicator').classList.add('error');
+            }
+            alert('Upload failed: ' + message);
+        });
+    });
     </script>
 
 
