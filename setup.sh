@@ -11,17 +11,19 @@ mkdir -p docker/scripts
 # Copy base .env file
 cp html/ai-agent-crm-backend.aisapiens.online/.env.example html/ai-agent-crm-backend.aisapiens.online/.env
 
-# Merge with environment-specific variables
 if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV" ]; then
   echo "Applying $ENV specific environment variables..."
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ ! "$line" =~ ^# && -n "$line" ]]; then
-      # Extract variable name
       var_name=$(echo "$line" | cut -d= -f1)
-      # Escape special characters in the line
       escaped_line=$(echo "$line" | sed 's/[\/&]/\\&/g')
-      # Replace in .env file
-      sed -i "s/^$var_name=.*/$escaped_line/" html/ai-agent-crm-backend.aisapiens.online/.env
+      if grep -q "^$var_name=" html/ai-agent-crm-backend.aisapiens.online/.env; then
+        # Replace existing variable
+        sed -i "s/^$var_name=.*/$escaped_line/" html/ai-agent-crm-backend.aisapiens.online/.env
+      else
+        # Append new variable
+        echo "$line" >> html/ai-agent-crm-backend.aisapiens.online/.env
+      fi
     fi
   done < "html/ai-agent-crm-backend.aisapiens.online/.env.$ENV"
 fi
@@ -103,7 +105,7 @@ find docker/scripts -name "*.sh" -type f -exec chmod +x {} \;
 # Start containers
 echo "Starting containers..."
 docker-compose down
-docker-compose up -d --build
+docker-compose up -d --build --no-cache
 
 # Allow some time for the containers to initialize
 echo "Waiting for services to initialize..."

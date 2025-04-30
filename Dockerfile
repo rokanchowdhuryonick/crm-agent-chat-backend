@@ -26,6 +26,9 @@ RUN docker-php-ext-install pdo_mysql mbstring zip exif pcntl \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install gd
 
+# Add custom PHP config
+COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
+
 # Install Node.js and npm for Vite
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get update && apt-get install -y nodejs \
@@ -44,8 +47,6 @@ RUN mkdir -p /var/log/nginx \
 # Add logrotate configuration
 COPY docker/logrotate/nginx /etc/logrotate.d/nginx
 
-# Add custom PHP config
-COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
 
 # Copy Docker helper scripts
 COPY docker/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
