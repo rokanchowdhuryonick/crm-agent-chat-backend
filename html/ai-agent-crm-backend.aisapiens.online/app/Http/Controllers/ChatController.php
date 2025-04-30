@@ -82,11 +82,15 @@ class ChatController extends Controller
         if ($file = $request->file('attachment')) {
             // Use original filename format
             $fileName = time() . '_' . md5($file->getClientOriginalName()).'.' . $file->getClientOriginalExtension();
-            
             // Store under chat_attachments/images/{chatSessionId} or chat_attachments/videos/{chatSessionId}
             $dir = 'chat_attachments/' . (Str::startsWith($file->getMimeType(), 'image/') ? 'images' : 'videos')
             . "/{$chatSession->id}";
-
+            
+            Log::info("Attachment Found", [
+                'file_name' => $fileName,
+                'mime_type' => $file->getMimeType(),
+                'directory' => $dir,
+            ]);
             // Store the file in GCS
             try {
                 $attachmentPath = $file->storePubliclyAs($dir, $fileName, 'gcs');
