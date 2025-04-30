@@ -26,10 +26,6 @@ RUN docker-php-ext-install pdo_mysql mbstring zip exif pcntl \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install gd
 
-# Add custom PHP config
-COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
-RUN ls -l /usr/local/etc/php/conf.d/
-
 # Install Node.js and npm for Vite
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get update && apt-get install -y nodejs \
@@ -53,6 +49,11 @@ COPY docker/logrotate/nginx /etc/logrotate.d/nginx
 COPY docker/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/scripts/wait-for-it.sh /usr/local/bin/wait-for-it.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/wait-for-it.sh
+
+
+# Add custom PHP config
+COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
+RUN ls -l /usr/local/etc/php/conf.d/
 
 # Set proper permissions for storage and bootstrap folders
 RUN mkdir -p /var/www/html/ai-agent-crm-backend.aisapiens.online/storage/logs \
