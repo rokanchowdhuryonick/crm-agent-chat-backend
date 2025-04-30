@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Log;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage; // Add Storage facade
+use Illuminate\Support\Str;
 
 
 class ChatController extends Controller
@@ -63,85 +65,62 @@ class ChatController extends Controller
 
     public function sendMessage(Request $request, $sessionUuid)
     {
-        try {
-            
-            $user = auth('api')->user() ?? auth('web')->user();
-            
-            if (!$user) {
-                return response()->json(['error' => 'Unauthorized'], 401);
-            }
-
-            // Validate request
-            $request->validate([
-                // 'chat_session_id' => 'required|exists:chat_sessions,id',
-                'message' => 'required_without:attachment|string',
-                'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi|max:1048576', // 4MB limit 4096
-                'type' => 'required|in:text,image,video,link,stage',
-            ]);
-
-            // Get the chat session
-            // $chatSession = ChatSession::findOrFail($request->chat_session_id);
-            $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
-            $request->merge(['chat_session_id' => $chatSession->id]);
-
-            // Handle file upload if present
-            $attachmentPath = null;
-            if ($request->hasFile('attachment')) {
-                $file = $request->file('attachment');
-                $fileName = time() . '_' . $file->getClientOriginalName();
-                
-                // Determine file type for proper directory
-                $fileType = strpos($file->getMimeType(), 'image') !== false ? 'images' : 'videos';
-                
-                // Store in public storage
-                $attachmentPath = $file->storeAs(
-                    "chat_attachments/{$fileType}/{$chatSession->id}", 
-                    $fileName, 
-                    'public'
-                );
-            }
-
-
-            // Create the message
-            $message = ChatMessage::create([
-                'chat_session_id' => $request->chat_session_id,
-                'sender_id' => $user->id,
-                'message' => $request->message,
-                'attachment' => $attachmentPath,
-                'type' => $request->input('type', $attachmentPath ? ($fileType ?? 'image') : 'text'),
-            ]);
-    
-            Log::info('Attempting to broadcast message', ['message_id' => $message->id]);
-            
-            broadcast(new NewMessage($message))->toOthers();
-            
-            Log::info('Message broadcasted successfully');
-
-            // If the sender is a customer, handle auto-reply
-            if ($user->role === 'customer') {
-                $this->handleCustomerAutoReply($chatSession);
-            }
-    
-            return response()->json([
-                'message' => 'Message sent!', 
-                'data' => $message,
-                'attachment_url' => $attachmentPath ? asset('public-files/' . $attachmentPath) : null
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Error in sendMessage', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-            // Return detailed error for validation exceptions
-            if ($e instanceof \Illuminate\Validation\ValidationException) {
-                return response()->json([
-                    'error' => 'Validation failed',
-                    'errors' => $e->errors()
-                ], 422);
-            }
-            
-            return response()->json(['error' => 'Failed to send message'], 500);
+        $user = auth('api')->user() ?? auth('web')->user();
+        if (! $user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
         }
+
+        $request->validate([
+            'message'    => 'required_without:attachment|string',
+            'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi,mkv,webm|max:1048576',
+            'type'       => 'required|in:text,image,video,link,stage',
+        ]);
+
+        $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $attachmentPath = $attachmentUrl = null;
+
+        if ($file = $request->file('attachment')) {
+            // Use original filename format
+            $fileName = time() . '_' . md5($file->getClientOriginalName()).'.' . $file->getClientOriginalExtension();
+            
+            // Store under chat_attachments/images/{chatSessionId} or chat_attachments/videos/{chatSessionId}
+            $dir = 'chat_attachments/' . (Str::startsWith($file->getMimeType(), 'image/') ? 'images' : 'videos')
+            . "/{$chatSession->id}";
+
+            // Store the file in GCS
+            try {
+                $attachmentPath = $file->storePubliclyAs($dir, $fileName, 'gcs');
+                // $attachmentUrl  = Storage::disk('gcs')->url($attachmentPath);
+                
+                // Generate backend-served URL
+                $attachmentUrl = url('/public-files/' . $attachmentPath);
+            } catch (\Exception $e) {
+                Log::error('GCS Upload Exception', [
+                    'message' => $e->getMessage(),
+                    'trace'   => $e->getTraceAsString(),
+                ]);
+            }
+        }
+
+        $message = ChatMessage::create([
+            'chat_session_id' => $chatSession->id,
+            'sender_id'       => $user->id,
+            'message'         => $request->input('message'),
+            'attachment'      => $attachmentPath,
+            'type'            => $request->input('type', $attachmentPath ? (Str::startsWith($file->getMimeType() ?? '', 'image/') ? 'image' : 'video') : 'text'),
+        ]);
+
+        broadcast(new NewMessage($message->load('sender')))->toOthers();
+
+        if ($user->role === 'customer') {
+            $this->handleCustomerAutoReply($chatSession);
+        }
+
+        return response()->json([
+            'message'        => 'Message sent!',
+            'data'           => $message->load('sender'),
+            'attachment_url' => $attachmentUrl,
+        ]);
     }
 
     /**
@@ -227,6 +206,28 @@ class ChatController extends Controller
                 $query->select('id', 'name'); // Select only id and name
             }]) // Eager load the sender relationship
             ->get();
+
+        // Add the full attachment URL if an attachment exists
+        $messages->each(function ($message) {
+            if ($message->attachment && $message->attachment !== '0') { // Check if path exists and is not "0"
+                try {
+                    // Ensure the path doesn't start with a slash if using url()
+                    // $path = ltrim($message->attachment, '/'); 
+                    // $message->attachment_url = Storage::disk('gcs')->url($path);
+                    $message->attachment_url = url('/public-files/' . ltrim($message->attachment, '/'));
+                } catch (\Exception $e) {
+                    Log::error('Error generating GCS URL for message attachment', [
+                        'message_id' => $message->id,
+                        'attachment_path' => $message->attachment,
+                        'error' => $e->getMessage()
+                    ]);
+                    $message->attachment_url = null; // Set to null on error
+                }
+            } else {
+                $message->attachment_url = null; // Ensure it's null if no valid attachment path
+            }
+        });
+
         // Add customer_id to the response
         return response()->json([
             'messages' => $messages,
