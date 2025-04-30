@@ -44,6 +44,9 @@ RUN mkdir -p /var/log/nginx \
 # Add logrotate configuration
 COPY docker/logrotate/nginx /etc/logrotate.d/nginx
 
+# Add custom PHP config
+COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
+
 # Copy Docker helper scripts
 COPY docker/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/scripts/wait-for-it.sh /usr/local/bin/wait-for-it.sh
