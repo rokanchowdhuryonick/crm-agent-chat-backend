@@ -97,6 +97,10 @@ class ChatController extends Controller
                 $attachmentPath = $file->storePubliclyAs($dir, $fileName, 'gcs');
                 Log::info("Attachment Path", [
                     'attachment_path' => $attachmentPath,
+                    'env' => env('FILESYSTEM_DRIVER'),
+                    'disk' => config('filesystems.disks.gcs.bucket'),
+                    'bucket' => config('filesystems.disks.gcs.bucket'),
+                    'project_id' => config('filesystems.disks.gcs.project_id'),
                 ]);
                 // $attachmentUrl  = Storage::disk('gcs')->url($attachmentPath);
                 
