@@ -125,6 +125,11 @@ workflows:
           chmod 600 /tmp/deploy_key
           ssh -o StrictHostKeyChecking=no -i /tmp/deploy_key $GCP_VM_USER@$GCP_VM_IP << 'EOF'
             cd ~/docker-projects/customer-agent-chat-app
+
+            # Ensure the SSH user owns the files before git operations
+            echo "Ensuring correct file ownership..."
+            sudo chown -R $USER:$USER . # Use $USER or specify your GCP_VM_USER if needed
+
             git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
 
             # Force overwrite local changes with remote branch
@@ -132,8 +137,16 @@ workflows:
             git fetch origin
             git reset --hard origin/production # Force match the remote production branch
 
-            # git pull
-            cp VERSION html/ai-agent-crm-backend.aisapiens.online/VERSION
+            # Ensure setup.sh is executable after reset
+            echo "Setting execute permission for setup.sh..."
+            chmod +x setup.sh
+
+            # Copy the VERSION file (if needed, ensure it exists after reset)
+            if [ -f "VERSION" ]; then
+              cp VERSION html/ai-agent-crm-backend.aisapiens.online/VERSION
+            else
+              echo "Warning: VERSION file not found after git reset."
+            fi
 
             # Backup .env
             if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
@@ -143,13 +156,21 @@ workflows:
               fi
             fi
 
+            # Execute setup script
+            echo "Running setup script..."
             ./setup.sh production
 
             find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f -mtime +14 -delete
-            cd html/ai-agent-crm-backend.aisapiens.online && ls -t .env.backup_* | tail -n +2 | xargs rm -f
+            
+            # Check if backup files exist before trying to remove them
+            if ls html/ai-agent-crm-backend.aisapiens.online/.env.backup_* 1> /dev/null 2>&1; then
+              cd html/ai-agent-crm-backend.aisapiens.online && ls -t .env.backup_* | tail -n +2 | xargs rm -f
+              cd ../.. # Go back to the project root
+            fi
 
+            # Check exit status of setup.sh (optional but good practice)
             if [ $? -ne 0 ]; then
-              echo "Deployment failed, check application logs"
+              echo "Deployment script (setup.sh) failed, check application logs"
               exit 1
             fi
           EOF
