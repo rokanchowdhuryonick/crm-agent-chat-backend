@@ -126,7 +126,13 @@ workflows:
           ssh -o StrictHostKeyChecking=no -i /tmp/deploy_key $GCP_VM_USER@$GCP_VM_IP << 'EOF'
             cd ~/docker-projects/customer-agent-chat-app
             git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
-            git pull
+
+            # Force overwrite local changes with remote branch
+            echo "Fetching latest code and resetting local branch to origin/production..."
+            git fetch origin
+            git reset --hard origin/production # Force match the remote production branch
+
+            # git pull
             cp VERSION html/ai-agent-crm-backend.aisapiens.online/VERSION
 
             # Backup .env

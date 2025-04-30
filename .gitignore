@@ -25,5 +25,7 @@ yarn-error.log
 /.vscode
 /.zed
 
-docker/logs/nginx/*.log
+docker/logs/*
 .env.backup_*
+docker/backups/*
+html/ai-agent-crm-backend.aisapiens.online/VERSION
