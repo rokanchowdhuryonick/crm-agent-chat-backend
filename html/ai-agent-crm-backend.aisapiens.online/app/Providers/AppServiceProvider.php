@@ -22,5 +22,9 @@ class AppServiceProvider extends ServiceProvider
         if ($this->app->environment('production')) {
             \URL::forceScheme('https');
         }
+
+        // Share app version with all views
+        $version = env('APP_VERSION') ?? trim(@file_get_contents(base_path('VERSION')));
+        view()->share('app_version', $version);
     }
 }
