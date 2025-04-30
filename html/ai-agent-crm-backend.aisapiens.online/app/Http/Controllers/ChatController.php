@@ -57,6 +57,9 @@ class ChatController extends Controller
             'status' => 'pending',
         ]);
 
+        // Dispatch event to notify agents of new session
+        event(new NewChatSession($session));
+
         return response()->json(['session' => $session]);
     }
 
