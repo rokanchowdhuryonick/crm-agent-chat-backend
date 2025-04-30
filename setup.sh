@@ -105,7 +105,8 @@ find docker/scripts -name "*.sh" -type f -exec chmod +x {} \;
 # Start containers
 echo "Starting containers..."
 docker-compose down
-docker-compose up -d --build --no-cache
+docker-compose build --no-cache
+docker-compose up -d
 
 # Allow some time for the containers to initialize
 echo "Waiting for services to initialize..."
