@@ -1,0 +1,186 @@
+workflows:
+  development:
+    name: Deploy to Development Environment
+    # triggering:
+    #   events:
+    #     - push
+    #   branch_patterns:
+    #     - pattern: 'development'
+    #       include: true
+    #   cancel_previous_builds: true
+    environment:
+      groups:
+        - gcp_secrets
+      vars:
+        DEPLOY_ENV: development
+        APP_URL: https://dev.ai-agent-crm-backend.aisapiens.online
+    scripts:
+      - name: Check Current Branch
+        script: |
+          if [ "$FCI_BRANCH" != "development" ]; then
+            echo "Not on development branch, exiting."
+            exit 1
+          fi
+          echo "On development branch, continuing."
+      - name: Deploy to server via SSH
+        script: |
+          echo "$GCP_SSH_PRIVATE_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          ssh -o StrictHostKeyChecking=no -i /tmp/deploy_key $GCP_VM_USER@$GCP_VM_IP << 'EOF'
+            cd ~/docker-projects/customer-agent-chat-app
+            git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
+            git pull
+
+            # Backup .env
+            if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
+              LATEST_BACKUP=$(find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f | sort -r | head -1)
+              if [ -z "$LATEST_BACKUP" ] || ! diff -q "html/ai-agent-crm-backend.aisapiens.online/.env" "$LATEST_BACKUP" > /dev/null; then
+                cp html/ai-agent-crm-backend.aisapiens.online/.env html/ai-agent-crm-backend.aisapiens.online/.env.backup_$(date +%Y%m%d%H%M%S)
+              fi
+            fi
+
+            ./setup.sh development
+
+            find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f -mtime +14 -delete
+            cd html/ai-agent-crm-backend.aisapiens.online && ls -t .env.backup_* | tail -n +2 | xargs rm -f
+
+            if [ $? -ne 0 ]; then
+              echo "Deployment failed, check application logs"
+              exit 1
+            fi
+          EOF
+    publishing:
+      scripts:
+        - name: Discord notification on success
+          script: |
+            curl -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "✅ Development Deployment Successful",
+                "color": 3066993,
+                "fields": [
+                  {"name": "Environment", "value": "development", "inline": true},
+                  {"name": "URL", "value": "https://dev.ai-agent-crm-backend.aisapiens.online", "inline": true},
+                  {"name": "Branch", "value": "'"$FCI_BRANCH"'", "inline": true},
+                  {"name": "Commit", "value": "'"$FCI_COMMIT"'", "inline": true}
+                ],
+                "footer": {"text": "Deployed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
+              }]
+            }'
+          when:
+            condition:
+              build.status == "success"
+        - name: Discord notification on failure
+          script: |
+            curl -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "❌ Development Deployment Failed",
+                "color": 15158332,
+                "fields": [
+                  {"name": "Environment", "value": "development", "inline": true},
+                  {"name": "URL", "value": "https://dev.ai-agent-crm-backend.aisapiens.online", "inline": true},
+                  {"name": "Branch", "value": "'"$FCI_BRANCH"'", "inline": true},
+                  {"name": "Commit", "value": "'"$FCI_COMMIT"'", "inline": true}
+                ],
+                "footer": {"text": "Failed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
+              }]
+            }'
+          when:
+            condition:
+              build.status == "failed"
+
+  production:
+    name: Deploy to Production Environment
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'production'
+          include: true
+      cancel_previous_builds: true
+    environment:
+      groups:
+        - gcp_secrets
+      vars:
+        DEPLOY_ENV: production
+        APP_URL: https://ai-agent-crm-backend.aisapiens.online
+    scripts:
+      - name: Check Current Branch
+        script: |
+          if [ "$FCI_BRANCH" != "production" ]; then
+            echo "Not on production branch, exiting."
+            exit 1
+          fi
+          echo "On production branch, continuing."
+      - name: Deploy to server via SSH
+        script: |
+          echo "$GCP_SSH_PRIVATE_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          ssh -o StrictHostKeyChecking=no -i /tmp/deploy_key $GCP_VM_USER@$GCP_VM_IP << 'EOF'
+            cd ~/docker-projects/customer-agent-chat-app
+            git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
+            git pull
+
+            # Backup .env
+            if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
+              LATEST_BACKUP=$(find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f | sort -r | head -1)
+              if [ -z "$LATEST_BACKUP" ] || ! diff -q "html/ai-agent-crm-backend.aisapiens.online/.env" "$LATEST_BACKUP" > /dev/null; then
+                cp html/ai-agent-crm-backend.aisapiens.online/.env html/ai-agent-crm-backend.aisapiens.online/.env.backup_$(date +%Y%m%d%H%M%S)
+              fi
+            fi
+
+            ./setup.sh production
+
+            find html/ai-agent-crm-backend.aisapiens.online -name ".env.backup_*" -type f -mtime +14 -delete
+            cd html/ai-agent-crm-backend.aisapiens.online && ls -t .env.backup_* | tail -n +2 | xargs rm -f
+
+            if [ $? -ne 0 ]; then
+              echo "Deployment failed, check application logs"
+              exit 1
+            fi
+          EOF
+    publishing:
+      scripts:
+        - name: Discord notification on success
+          script: |
+            curl -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "✅ Production Deployment Successful",
+                "color": 3066993,
+                "fields": [
+                  {"name": "Environment", "value": "production", "inline": true},
+                  {"name": "URL", "value": "https://ai-agent-crm-backend.aisapiens.online", "inline": true},
+                  {"name": "Branch", "value": "'"$FCI_BRANCH"'", "inline": true},
+                  {"name": "Commit", "value": "'"$FCI_COMMIT"'", "inline": true}
+                ],
+                "footer": {"text": "Deployed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
+              }]
+            }'
+          when:
+            condition:
+              build.status == "success"
+        - name: Discord notification on failure
+          script: |
+            curl -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "❌ Production Deployment Failed",
+                "color": 15158332,
+                "fields": [
+                  {"name": "Environment", "value": "production", "inline": true},
+                  {"name": "URL", "value": "https://ai-agent-crm-backend.aisapiens.online", "inline": true},
+                  {"name": "Branch", "value": "'"$FCI_BRANCH"'", "inline": true},
+                  {"name": "Commit", "value": "'"$FCI_COMMIT"'", "inline": true}
+                ],
+                "footer": {"text": "Failed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
+              }]
+            }'
+          when:
+            condition:
+              build.status == "failed"
