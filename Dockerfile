@@ -28,6 +28,7 @@ RUN docker-php-ext-install pdo_mysql mbstring zip exif pcntl \
 
 # Add custom PHP config
 COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
+RUN ls -l /usr/local/etc/php/conf.d/
 
 # Install Node.js and npm for Vite
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
