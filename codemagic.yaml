@@ -147,10 +147,9 @@ workflows:
               exit 1
             fi
           EOF
-    publishing:
-      scripts:
-        - name: Discord notification on success
-          script: |
+      - name: Discord notification
+        script: |
+          if [ $? -eq 0 ]; then
             curl -X POST "$DISCORD_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -d '{
@@ -166,11 +165,7 @@ workflows:
                 "footer": {"text": "Deployed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
               }]
             }'
-          when:
-            condition:
-              build.status == "success"
-        - name: Discord notification on failure
-          script: |
+          else
             curl -X POST "$DISCORD_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -d '{
@@ -186,6 +181,5 @@ workflows:
                 "footer": {"text": "Failed at '"$(date -u +"%Y-%m-%dT%H:%M:%SZ")"'"}
               }]
             }'
-          when:
-            condition:
-              build.status == "failed"
+          fi
+    
