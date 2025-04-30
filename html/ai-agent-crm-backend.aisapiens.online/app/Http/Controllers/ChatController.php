@@ -93,7 +93,11 @@ class ChatController extends Controller
             ]);
             // Store the file in GCS
             try {
+                Log::info("Inside try block");
                 $attachmentPath = $file->storePubliclyAs($dir, $fileName, 'gcs');
+                Log::info("Attachment Path", [
+                    'attachment_path' => $attachmentPath,
+                ]);
                 // $attachmentUrl  = Storage::disk('gcs')->url($attachmentPath);
                 
                 // Generate backend-served URL
