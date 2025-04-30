@@ -115,6 +115,10 @@ workflows:
             exit 1
           fi
           echo "On production branch, continuing."
+      - name: Update VERSION file
+        script: |
+          echo "$(date +%Y.%m.%d)-${FCI_COMMIT:0:7}" > VERSION
+          echo "VERSION file updated with commit hash."
       - name: Deploy to server via SSH
         script: |
           echo "$GCP_SSH_PRIVATE_KEY" > /tmp/deploy_key
@@ -123,6 +127,7 @@ workflows:
             cd ~/docker-projects/customer-agent-chat-app
             git config --global --add safe.directory ~/docker-projects/customer-agent-chat-app
             git pull
+            cp VERSION html/ai-agent-crm-backend.aisapiens.online/VERSION
 
             # Backup .env
             if [ -f "html/ai-agent-crm-backend.aisapiens.online/.env" ]; then
