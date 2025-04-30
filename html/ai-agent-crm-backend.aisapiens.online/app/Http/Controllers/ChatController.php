@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\NewChatSession;
 use App\Events\NewMessage;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
