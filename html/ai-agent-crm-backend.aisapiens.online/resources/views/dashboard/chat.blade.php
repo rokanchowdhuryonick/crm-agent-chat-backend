@@ -22,7 +22,9 @@
 
 <div class="flex">
 <div class="w-2/3 p-4">
-    <h1 class="text-2xl font-bold mb-4">Chat Session #{{ $chatSession->id }}</h1>
+    <h1 class="text-2xl font-bold mb-4">
+    {{ $chatSession->name ?? 'Chat Session ' . $chatSession->uuid }}
+    </h1>
     {{-- <div id="chatBox" class="bg-white p-4 rounded shadow mb-4" style="height: 300px; overflow-y: auto;">
         <!-- Messages will load here -->
     </div> --}}
@@ -109,6 +111,29 @@
     </div>
 </div>
 
+
+<!-- New Stage Role Modal -->
+<div id="stageRoleModal" class="modal hidden fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center">
+    <div class="bg-white rounded-lg shadow-lg p-6 max-w-md w-full">
+        <h2 class="text-2xl font-bold mb-4">Create New Stage</h2>
+        <form id="stageRoleForm">
+            <input type="hidden" id="newStageName">
+            <div class="mb-4">
+                <label for="stageRole" class="block text-sm font-medium text-gray-700">Stage Name:</label>
+                <p id="displayStageName" class="font-bold mb-2"></p>
+            </div>
+            <div class="mb-4">
+                <label for="stageRole" class="block text-sm font-medium text-gray-700">Role Required:</label>
+                <input type="text" id="stageRole" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring focus:ring-blue-500" required>
+            </div>
+            <div class="flex justify-between">
+                <button type="submit" class="bg-blue-500 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-600 transition duration-200">Create Stage</button>
+                <button type="button" class="bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-md hover:bg-gray-400 transition duration-200" onclick="closeStageRoleModal()">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
     @section('scripts')
 
     <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
@@ -149,13 +174,23 @@
     <script>
         // Use the dynamic chat session ID
         const chatSessionId = {{ $chatSession->id }};
+        const chatSessionUuid = '{{ $chatSession->uuid }}';
+
+
+        // Use the dynamic customer ID
         const customerId = {{ $chatSession->customer_id }}; // Pass the customer ID to JavaScript
+
+        let pendingNewStage = null;
+        let pendingStageAction = null;
+
 
         window.Echo = new Echo({
             broadcaster: 'pusher',
-            key: '{{ env('PUSHER_APP_KEY') }}',
-            cluster: '{{ env('PUSHER_APP_CLUSTER') }}',
+            key: '{{ config('broadcasting.connections.pusher.key') }}',
+            cluster: '{{ config('broadcasting.connections.pusher.options.cluster') }}',
             forceTLS: true,
+            authEndpoint: '/broadcasting/auth',
+            csrfToken: '{{ csrf_token() }}'
         });
 
         Echo.connector.pusher.connection.bind('connected', function() {
@@ -171,29 +206,71 @@
         });
         
         // Subscribe to the private channel for this chat session
-        const channel = Echo.private(`chat.${chatSessionId}`);
+        const channel = Echo.private(`chat.${chatSessionUuid}`);
 
         channel.listen('.NewMessage', (e) => {
             console.log('New message received:', e.message);
             const chatBox = document.getElementById('chatBox');
-            const messageDiv = document.createElement('div');
-            messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
-            messageDiv.innerHTML = `
-                <strong>${e.message.sender_id === customerId ? e.message.sender.name: 'AI Agent'}</strong>
-                <p>${e.message.message}</p>
-                <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
-            `;
-            chatBox.appendChild(messageDiv);
+
+            // Handle different message types
+            if (e.message.type === 'stage' || !e.message.sender_id) {
+                // This is a stage update message
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message stage';
+                messageDiv.innerHTML = `
+                    <code>Triggered By: ${e.message.sender_id? e.message.sender.name :'NULL'}</code>
+                    <p>${e.message.message}</p>
+                    <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
+                `;
+                chatBox.appendChild(messageDiv);
+            } else {
+                // Regular message
+                const messageDiv = document.createElement('div');
+                messageDiv.className = e.message.sender_id === customerId ? 'message customer' : 'message agent';
+                
+                // Handle attachment display based on type
+                let attachmentHTML = '';
+                if (e.message.attachment) {
+                    const attachmentUrl = `/public-files/${e.message.attachment}`;
+                    if (e.message.type === 'image') {
+                        attachmentHTML = `
+                            <div class="attachment-container">
+                                <a href="${attachmentUrl}" target="_blank">
+                                    <img src="${attachmentUrl}" class="message-attachment">
+                                </a>
+                            </div>`;
+                    } else if (e.message.type === 'video') {
+                        attachmentHTML = `
+                            <div class="attachment-container">
+                                <a href="${attachmentUrl}" target="_blank">
+                                    <video controls class="message-attachment">
+                                        <source src="${attachmentUrl}">
+                                        Your browser does not support the video tag.
+                                    </video>
+                                </a>
+                            </div>`;
+                    }
+                }
+
+                messageDiv.innerHTML = `
+                    <strong>${e.message.sender_id === customerId ? e.message.sender.name : 'AI Agent'}</strong>
+                    ${e.message.message ? `<p>${e.message.message}</p>` : ''}
+                    ${attachmentHTML}
+                    <span class="timestamp">${new Date(e.message.created_at).toLocaleString()}</span>
+                `;
+                chatBox.appendChild(messageDiv);
+            }
+
             chatBox.scrollTop = chatBox.scrollHeight; // Scroll to the bottom
         });
 
         channel.subscribed(() => {
-            console.log('Subscribed to channel: chat.' + chatSessionId);
+            console.log('Subscribed to channel: chat.' + chatSessionUuid);
         });
 
         function loadMessages() {
             showMessageLoading(); // Show loading spinner for messages
-            axios.get(`/chat/${chatSessionId}/messages`)
+            axios.get(`/chat/${chatSessionUuid}/messages`)
                 .then(response => {
                     const chatBox = document.getElementById('chatBox');
                     chatBox.innerHTML = ''; // Clear existing messages
@@ -201,14 +278,58 @@
                     const customerId = response.data.customer_id; // Get customer_id from the response
                     
                     response.data.messages.forEach(message => {
-                        const messageDiv = document.createElement('div');
-                        messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
-                        messageDiv.innerHTML = `
-                            <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
-                            <p>${message.message}</p>
-                            <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
-                        `;
-                        chatBox.appendChild(messageDiv);
+                        // Handle different message types
+                        if (!message.sender_id || message.type === 'stage') {
+                            // Stage update message
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = 'message stage';
+                            messageDiv.innerHTML = `
+                                <code>Triggered By: ${message.sender_id? message.sender.name :'NULL'}</code>
+                                <p>${message.message}</p>
+                                <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
+                            `;
+                            chatBox.appendChild(messageDiv);
+                        } else {
+                            // Regular message
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = message.sender_id === customerId ? 'message customer' : 'message agent';
+
+                            // Handle attachment display based on type
+                            let attachmentHTML = '';
+                            if (message.attachment) {
+                                // const attachmentUrl = `/storage/${message.attachment}`;
+                                const attachmentUrl = `/public-files/${message.attachment}`;
+
+                                if (message.type === 'image') {
+                                    attachmentHTML = `
+                                        <div class="attachment-container">
+                                            <a href="${attachmentUrl}" target="_blank">
+                                                <img src="${attachmentUrl}" class="message-attachment">
+                                            </a>
+                                        </div>`;
+                                } else if (message.type === 'video') {
+                                    attachmentHTML = `
+                                        <div class="attachment-container">
+                                            <a href="${attachmentUrl}" target="_blank">
+                                                <video controls class="message-attachment">
+                                                    <source src="${attachmentUrl}">
+                                                    Your browser does not support the video tag.
+                                                </video>
+                                            </a>
+                                        </div>`;
+                                }
+                            }
+
+
+                            messageDiv.innerHTML = `
+                                <strong>${message.sender_id === customerId ? message.sender.name: 'AI Agent'}</strong>
+                                ${message.message ? `<p>${message.message}</p>` : ''}
+                                ${attachmentHTML}
+                                <span class="timestamp">${new Date(message.created_at).toLocaleString()}</span>
+                            `;
+                            chatBox.appendChild(messageDiv);
+                        }
+
                     });
                     chatBox.scrollTop = chatBox.scrollHeight; // Scroll to the bottom
                 })
@@ -222,41 +343,161 @@
 
         loadMessages();
 
-        // Handle sending messages via AJAX (using axios)
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('chatForm').addEventListener('submit', function(e) {
                 e.preventDefault();
-                const message = document.getElementById('message').value;
-                const attachment = document.getElementById('attachment').files[0];
-                const formData = new FormData();
-                formData.append('chat_session_id', chatSessionId);
-                formData.append('message', message);
+                const messageInput = document.getElementById('message');
+                const message = messageInput.value;
+                const attachmentInput = document.getElementById('attachment');
+                const attachment = attachmentInput.files[0];
                 
-                // Only append the attachment if it exists
+                if (!message.trim() && !attachment) return; // Don't send empty messages
+                
+                // OPTIMISTIC UI UPDATE - Immediately show the message
+                const chatBox = document.getElementById('chatBox');
+                const tempMessageId = 'msg-' + Date.now(); // Temporary ID to identify message
+                const messageDiv = document.createElement('div');
+                messageDiv.id = tempMessageId;
+                messageDiv.className = 'message agent';
+
+                // Add preview of attachment if it exists
+                let attachmentPreview = '';
                 if (attachment) {
-                    formData.append('attachment', attachment);
-                    formData.append('type', attachment.type.split('/')[0]);
-                } else {
-                    formData.append('type', 'text'); // Set type to 'text' if no attachment
+                    const isImage = attachment.type.startsWith('image/');
+                    if (isImage) {
+                        const objectURL = URL.createObjectURL(attachment);
+                        attachmentPreview = `<div class="attachment-preview"><img src="${objectURL}" style="max-width: 200px; max-height: 200px;"></div>`;
+                    } else {
+                        attachmentPreview = `<div class="attachment-preview"><span>📎 ${attachment.name}</span></div>`;
+                    }
                 }
 
-                axios.post(`/chat/${chatSessionId}/send`, formData, {
+                messageDiv.innerHTML = `
+                    <strong>AI Agent</strong>
+                    <p>${message}</p>
+                    ${attachmentPreview}
+                    <span class="timestamp">${new Date().toLocaleString()}</span>
+                    <span class="sending-indicator">Sending...</span>
+                `;
+                chatBox.appendChild(messageDiv);
+                chatBox.scrollTop = chatBox.scrollHeight;
+                
+                // Clear input fields immediately
+                messageInput.value = '';
+                attachmentInput.value = '';
+                
+                // Then send the message to the server
+                const formData = new FormData();
+                // formData.append('chat_session_id', chatSessionId);
+                if (message) formData.append('message', message);
+                if (attachment) formData.append('attachment', attachment);
+                
+                // Determine message type based on attachment
+                let messageType = 'text';
+                if (attachment) {
+                    messageType = attachment.type.startsWith('image/') ? 'image' : 'video';
+                }
+                formData.append('type', messageType);
+                
+                axios.post(`/chat/${chatSessionUuid}/send`, formData, {
                     headers: {
                         'Content-Type': 'multipart/form-data'
                     }
                 }).then(response => {
-                    document.getElementById('message').value = '';
-                    document.getElementById('attachment').value = '';
+                    // Success - remove the sending indicator
+                    const sentMessage = document.getElementById(tempMessageId);
+                    if (sentMessage) {
+                        const indicator = sentMessage.querySelector('.sending-indicator');
+                        if (indicator) indicator.remove();
+                        // If there was an attachment, replace the preview with the actual image/video
+                        if (response.data.attachment_url) {
+                            const attachmentPreview = sentMessage.querySelector('.attachment-preview');
+                            if (attachmentPreview) {
+                                if (messageType === 'image') {
+                                    attachmentPreview.innerHTML = `<a href="${response.data.attachment_url}" target="_blank">
+                                        <img src="${response.data.attachment_url}" style="max-width: 200px; max-height: 200px;">
+                                    </a>`;
+                                } else {
+                                    attachmentPreview.innerHTML = `<a href="${response.data.attachment_url}" target="_blank">
+                                        <video controls style="max-width: 200px; max-height: 200px;">
+                                            <source src="${response.data.attachment_url}" type="${attachment.type}">
+                                        </video>
+                                    </a>`;
+                                }
+                            }
+                        }
+                    }
                 }).catch(error => {
+                    // Show error state on the message
+                    const sentMessage = document.getElementById(tempMessageId);
+                    if (sentMessage) {
+                        const indicator = sentMessage.querySelector('.sending-indicator');
+                        if (indicator) {
+                            indicator.textContent = 'Failed to send. Tap to retry.';
+                            indicator.classList.add('error');
+                            indicator.onclick = () => retryMessage(message, attachment, tempMessageId);
+                        }
+                    }
                     console.error('Error sending message:', error);
                 });
             });
         });
 
+        // Function to retry sending failed messages
+        function retryMessage(message, attachment, messageId) {
+            // Implementation of retry logic here
+            console.log('Retrying message:', message, attachment, messageId);
+            const sentMessage = document.getElementById(messageId);
+            if (sentMessage) {
+                const indicator = sentMessage.querySelector('.sending-indicator');
+                if (indicator) {
+                    indicator.textContent = 'Retrying...';
+                    indicator.classList.remove('error');
+                }
+            }
+            
+            // Prepare form data
+            const formData = new FormData();
+            // formData.append('chat_session_id', chatSessionId);
+            formData.append('message', message);
+            
+            if (attachment) {
+                formData.append('attachment', attachment);
+                formData.append('type', attachment.type.split('/')[0]);
+            } else {
+                formData.append('type', 'text');
+            }
+            
+            // Try sending again
+            axios.post(`/chat/${chatSessionUuis}/send`, formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data'
+                }
+            }).then(response => {
+                // Success - remove the sending indicator
+                const sentMessage = document.getElementById(messageId);
+                if (sentMessage) {
+                    const indicator = sentMessage.querySelector('.sending-indicator');
+                    if (indicator) indicator.remove();
+                }
+            }).catch(error => {
+                // Show error state on the message again
+                const sentMessage = document.getElementById(messageId);
+                if (sentMessage) {
+                    const indicator = sentMessage.querySelector('.sending-indicator');
+                    if (indicator) {
+                        indicator.textContent = 'Failed to send. Tap to retry.';
+                        indicator.classList.add('error');
+                    }
+                }
+                console.error('Error retrying message:', error);
+            });
+        }
+
 
         function loadTasks() {
             showTaskLoading(); // Show loading spinner for tasks
-            axios.get(`/chat/${chatSessionId}/tasks`)
+            axios.get(`/chat/${chatSessionUuid}/tasks`)
                 .then(response => {
                     const taskList = document.getElementById('taskList');
                     taskList.innerHTML = ''; // Clear existing tasks
@@ -393,7 +634,18 @@
                     option.textContent = stage.name;
                     stageSelect.appendChild(option);
                 });
-                $(stageSelect).select2(); // Initialize Select2
+                // $(stageSelect).select2(); // Initialize Select2
+                // Initialize Select2 with tags option
+                $(stageSelect).select2({
+                    tags: true,
+                    createTag: function(params) {
+                        return {
+                            id: 'new:' + params.term,
+                            text: params.term,
+                            newTag: true
+                        }
+                    }
+                });
             })
             .catch(error => {
                 console.error('Error loading stages:', error);
@@ -404,8 +656,25 @@
 
     document.getElementById('addStageButton').addEventListener('click', function() {
         const stageSelect = document.getElementById('stageSelect');
-        const selectedStageId = stageSelect.value;
-        const selectedStageText = stageSelect.options[stageSelect.selectedIndex].text;
+        const selectedOption = stageSelect.options[stageSelect.selectedIndex];
+        const selectedValue = selectedOption.value;
+        
+        // Check if this is a new tag
+        if (selectedValue.startsWith('new:')) {
+            const stageName = selectedValue.replace('new:', '');
+            pendingNewStage = stageName;
+            pendingStageAction = 'add-to-task';
+            
+            // Show the role input modal
+            document.getElementById('newStageName').value = stageName;
+            document.getElementById('displayStageName').textContent = stageName;
+            document.getElementById('stageRoleModal').classList.remove('hidden');
+            return;
+        }
+
+        const selectedStageId = selectedOption.value;
+        const selectedStageText = selectedOption.text;
+
 
         // Check if a stage is selected
         if (!selectedStageId) {
@@ -454,7 +723,7 @@
             stagesWithPositions.push({ name: stageName, position: parseInt(position) });
         });
 
-        axios.post(`/chat/${chatSessionId}/tasks`, { name: taskName, stages: stagesWithPositions })
+        axios.post(`/chat/${sessionUuid}/tasks`, { name: taskName, stages: stagesWithPositions })
             .then(response => {
                 loadTasks(); // Reload tasks after creating a new task
                 closeModal(); // Close the modal
@@ -495,7 +764,18 @@
                         option.textContent = stage.name;
                         newStageSelect.appendChild(option);
                     });
-                    $(newStageSelect).select2(); // Initialize Select2
+                    // $(newStageSelect).select2(); // Initialize Select2
+                    // Initialize Select2 with tags option
+                    $(newStageSelect).select2({
+                        tags: true,
+                        createTag: function(params) {
+                            return {
+                                id: 'new:' + params.term,
+                                text: params.term,
+                                newTag: true
+                            }
+                        }
+                    });
                 })
                 .catch(error => {
                     console.error('Error loading stages:', error);
@@ -525,8 +805,25 @@
 
         document.getElementById('addNewStageButton').addEventListener('click', function() {
             const newStageSelect = document.getElementById('newStageSelect');
-            const selectedStageId = newStageSelect.value;
-            const selectedStageText = newStageSelect.options[newStageSelect.selectedIndex].text;
+            const selectedOption = newStageSelect.options[newStageSelect.selectedIndex];
+            const selectedValue = selectedOption.value;
+            
+            // Check if this is a new tag
+            if (selectedValue.startsWith('new:')) {
+                const stageName = selectedValue.replace('new:', '');
+                pendingNewStage = stageName;
+                pendingStageAction = 'add-to-task-stage';
+                
+                // Show the role input modal
+                document.getElementById('newStageName').value = stageName;
+                document.getElementById('displayStageName').textContent = stageName;
+                document.getElementById('stageRoleModal').classList.remove('hidden');
+                return;
+            }
+            
+            const selectedStageId = selectedOption.value;
+            const selectedStageText = selectedOption.text;
+
 
             if (selectedStageId) {
                 // Check if the stage already exists for this task
@@ -593,6 +890,71 @@
                 stageName.style.textDecoration = 'none';
                 stageItem.classList.remove('completed');
             }
+        }
+
+
+        // Handle the stage role form submission
+        document.getElementById('stageRoleForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const stageName = document.getElementById('newStageName').value;
+            const stageRole = document.getElementById('stageRole').value;
+            
+            if (!stageName || !stageRole) {
+                alert('Both stage name and role are required.');
+                return;
+            }
+            
+            // Create the new stage
+            axios.post('/stages', {
+                name: stageName,
+                stage_role: stageRole
+            })
+            .then(response => {
+                const newStage = response.data;
+                closeStageRoleModal();
+                
+                // Handle different contexts
+                if (pendingStageAction === 'add-to-task') {
+                    // Add to task creation form
+                    const stagePositionsContainer = document.getElementById('stagePositionsContainer');
+                    const stageRow = document.createElement('div');
+                    stageRow.className = 'flex items-center mb-2';
+                    stageRow.innerHTML = `
+                        <span class="mr-2">${newStage.name}</span>
+                        <input type="number" placeholder="Position" class="border border-gray-300 rounded-md shadow-sm p-2 focus:ring focus:ring-blue-500" required>
+                        <button type="button" class="ml-2 text-red-500" onclick="removeStage(this, '${newStage.id}')">Remove</button>
+                    `;
+                    stagePositionsContainer.appendChild(stageRow);
+                    addedStages.add(newStage.id.toString());
+                } else if (pendingStageAction === 'add-to-task-stage') {
+                    // Add to existing task
+                    axios.post(`/chat/${currentTaskId}/stages`, { stageId: newStage.id })
+                        .then(response => {
+                            loadTaskStages(currentTaskId);
+                        })
+                        .catch(error => {
+                            console.error('Error adding new stage to task:', error);
+                        });
+                }
+                
+                // Reload stages in both dropdowns
+                loadStages();
+                if (document.getElementById('stageModal').classList.contains('hidden') === false) {
+                    loadStagesForUpdateModal();
+                }
+            })
+            .catch(error => {
+                console.error('Error creating new stage:', error);
+                alert('Failed to create new stage.');
+            });
+        });
+
+        function closeStageRoleModal() {
+            document.getElementById('stageRoleModal').classList.add('hidden');
+            document.getElementById('stageRole').value = '';
+            pendingNewStage = null;
+            pendingStageAction = null;
         }
 
     </script>

@@ -28,6 +28,9 @@
 
         @yield('content')
     </div>
+    <footer class="text-center text-gray-400 text-xs mt-8">
+        Version: {{ $app_version ?? 'dev-release' }}
+    </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/laravel-echo/dist/echo.iife.js"></script>
@@ -41,6 +44,7 @@
 
         // Add any additional JavaScript code here
     </script>
+    <!-- This site is developed by Rokan Chowdhury Onick -->
     @yield('scripts')
 </body>
 </html>

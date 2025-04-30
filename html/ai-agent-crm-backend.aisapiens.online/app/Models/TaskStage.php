@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class TaskStage extends Model
 {
     use HasFactory;
-    protected $fillable = ['task_id', 'name', 'is_completed', 'position'];
+    protected $fillable = ['task_id', 'name', 'is_completed', 'position', 'stage_role'];
 
     protected $casts = [
         'is_completed' => 'boolean',

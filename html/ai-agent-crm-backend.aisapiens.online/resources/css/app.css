@@ -35,6 +35,24 @@ body {
     float: right; /* Align to the right */
 }
 
+.message.system, .message.stage {
+    background-color: #f0f7ff;
+    color: #1a56db;
+    clear: both;
+    float: none;
+    margin: 10px auto;
+    max-width: 90%;
+    text-align: center;
+    border-left: 3px solid #1a56db;
+}
+
+.message.stage {
+    background-color: #e6edd9;
+    color: #000000;
+    border-left: 3px solid #7d9157;
+    border-right: 3px solid #7d9157;
+}
+
 .timestamp {
     font-size: 0.8em;
     color: #888; /* Gray for timestamps */
@@ -129,4 +147,33 @@ body {
 
 .stage-position {
     color: #666;
+}
+
+.sending-indicator {
+    font-size: 0.7rem;
+    color: #888;
+    font-style: italic;
+}
+
+.sending-indicator.error {
+    color: #e53e3e;
+    cursor: pointer;
+}
+
+.attachment-container {
+    margin-top: 8px;
+    max-width: 100%;
+}
+
+.message-attachment {
+    max-width: 250px;
+    max-height: 200px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.attachment-preview {
+    margin-top: 8px;
+    max-width: 100%;
+    text-align: center;
 }

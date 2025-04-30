@@ -5,24 +5,43 @@ namespace App\Http\Controllers;
 use App\Events\NewMessage;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
+use App\Models\Stage;
 use App\Models\Task;
+use App\Models\TaskStage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Tymon\JWTAuth\Facades\JWTAuth;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage; // Add Storage facade
+use Illuminate\Support\Str;
+
 
 class ChatController extends Controller
 {
-    public function acceptChat(Request $request, $sessionId)
+    public function acceptChat(Request $request, $sessionUuid)
     {
         $user = auth()->guard('web')->user(); // Ensure using 'web' guard
         if (!$user) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $session = ChatSession::findOrFail($sessionId);
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
         $session->update(['agent_id' => $user->id, 'status' => 'accepted']);
 
-        return response()->json(['message' => 'Chat accepted', 'session' => $session]);
+        // Reassign all system messages (those with null sender_id) to the accepting agent
+        ChatMessage::where('chat_session_id', $session->id)
+        ->whereNull('sender_id')
+        ->update(['sender_id' => $user->id]);
+
+        // Also assign the task to this agent
+        Task::where('chat_session_id', $session->id)
+        ->whereNull('agent_id')
+        ->update(['agent_id' => $user->id]);
+
+        return redirect()->route('chat.view', ['sessionUuid' => $sessionUuid])->with('success', 'Chat request accepted');
+
+        // return response()->json(['message' => 'Chat accepted', 'session' => $session]);
     }
 
     public function startSession(Request $request)
@@ -38,57 +57,122 @@ class ChatController extends Controller
             'status' => 'pending',
         ]);
 
+        // Dispatch event to notify agents of new session
+        event(new NewChatSession($session));
+
         return response()->json(['session' => $session]);
     }
 
-    public function sendMessage(Request $request)
+    public function sendMessage(Request $request, $sessionUuid)
     {
-        try {
-            $request->validate([
-                'chat_session_id' => 'required|exists:chat_sessions,id',
-                'message' => 'required_without:attachment|string',
-                'attachment' => 'nullable|string',
-                'type' => 'required|in:text,image,video,link',
-            ]);
-    
-            $user = auth('api')->user() ?? auth('web')->user();
-    
-            if (!$user) {
-                return response()->json(['error' => 'Unauthorized'], 401);
-            }
-    
-            $message = ChatMessage::create([
-                'chat_session_id' => $request->chat_session_id,
-                'sender_id' => $user->id,
-                'message' => $request->message,
-                'attachment' => $request->attachment,
-                'type' => $request->type,
-            ]);
-    
-            Log::info('Attempting to broadcast message', ['message_id' => $message->id]);
-            
-            event(new NewMessage($message));
-            
-            Log::info('Message broadcasted successfully');
-    
-            return response()->json(['message' => 'Message sent!', 'data' => $message]);
-        } catch (\Exception $e) {
-            Log::error('Error in sendMessage', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-            return response()->json(['error' => 'Failed to send message'], 500);
+        $user = auth('api')->user() ?? auth('web')->user();
+        if (! $user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
         }
+
+        $request->validate([
+            'message'    => 'required_without:attachment|string',
+            'attachment' => 'nullable|file|mimes:jpeg,png,jpg,gif,mp4,mov,avi,mkv,webm|max:1048576',
+            'type'       => 'required|in:text,image,video,link,stage',
+        ]);
+
+        $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $attachmentPath = $attachmentUrl = null;
+
+        if ($file = $request->file('attachment')) {
+            // Use original filename format
+            $fileName = time() . '_' . md5($file->getClientOriginalName()).'.' . $file->getClientOriginalExtension();
+            
+            // Store under chat_attachments/images/{chatSessionId} or chat_attachments/videos/{chatSessionId}
+            $dir = 'chat_attachments/' . (Str::startsWith($file->getMimeType(), 'image/') ? 'images' : 'videos')
+            . "/{$chatSession->id}";
+
+            // Store the file in GCS
+            try {
+                $attachmentPath = $file->storePubliclyAs($dir, $fileName, 'gcs');
+                // $attachmentUrl  = Storage::disk('gcs')->url($attachmentPath);
+                
+                // Generate backend-served URL
+                $attachmentUrl = url('/public-files/' . $attachmentPath);
+            } catch (\Exception $e) {
+                Log::error('GCS Upload Exception', [
+                    'message' => $e->getMessage(),
+                    'trace'   => $e->getTraceAsString(),
+                ]);
+            }
+        }
+
+        $message = ChatMessage::create([
+            'chat_session_id' => $chatSession->id,
+            'sender_id'       => $user->id,
+            'message'         => $request->input('message'),
+            'attachment'      => $attachmentPath,
+            'type'            => $request->input('type', $attachmentPath ? (Str::startsWith($file->getMimeType() ?? '', 'image/') ? 'image' : 'video') : 'text'),
+        ]);
+
+        broadcast(new NewMessage($message->load('sender')))->toOthers();
+
+        if ($user->role === 'customer') {
+            $this->handleCustomerAutoReply($chatSession);
+        }
+
+        return response()->json([
+            'message'        => 'Message sent!',
+            'data'           => $message->load('sender'),
+            'attachment_url' => $attachmentUrl,
+        ]);
     }
 
-    // public function updateTaskStatus(Request $request, $sessionId)
-    // {
-    //     $request->validate(['status' => 'required|string']);
-    //     $session = ChatSession::findOrFail($sessionId);
-    //     $session->update(['status' => $request->status]);
+    /**
+     * Handle auto-replies for customer messages
+     * 
+     * @param ChatSession $chatSession The current chat session
+     * @return void
+     */
+    private function handleCustomerAutoReply(ChatSession $chatSession)
+    {
+        // Check if there are any tasks for this chat session
+        $existingTask = Task::where('chat_session_id', $chatSession->id)->first();
+        
+        if (!$existingTask) {
+            // Create a new task named "Initial Task"
+            $task = Task::create([
+                'chat_session_id' => $chatSession->id,
+                'agent_id' => null, // Will be assigned later
+                'name' => 'Initial Task',
+                'status' => 'ongoing',
+            ]);
+            
+            // Create the "Product Analyzing" stage with Product Manager role
+            $taskStage = TaskStage::create([
+                'task_id' => $task->id,
+                'name' => 'Product Analyzing',
+                'stage_role' => 'Product Manager',
+                'is_completed' => false,
+                'position' => 1,
+            ]);
 
-    //     return response()->json(['message' => 'Status updated', 'session' => $session]);
-    // }
+            
+            // Send automated response
+            $stageMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => null,
+                'message' => "Assigned to [".$taskStage->stage_role."]. ➡️ Stage: ".$taskStage->name,
+                'type' => 'stage',
+            ]);
+            
+            
+            $autoreplyMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => null,
+                'message' => "Hello! Please give some time, working on your task.",
+                'type' => 'text',
+            ]);
+            broadcast(new NewMessage($stageMessage))->toOthers();
+            
+            broadcast(new NewMessage($autoreplyMessage))->toOthers();
+        }
+    }
 
     public function getChats()
     {
@@ -98,7 +182,7 @@ class ChatController extends Controller
 
     public function getCustomerChatSessions()
     {
-        $user = JWTAuth::user();
+        $user = auth('api')->user();
         $chats = ChatSession::where('customer_id', $user->id)->get();
         return response()->json($chats);
     }
@@ -109,22 +193,46 @@ class ChatController extends Controller
         return response()->json($chat);
     }
 
-    public function getChatMessages($id)
+    public function getChatMessages($sessionUuid)
     {
         // Retrieve the chat session to get the customer_id
-        $chatSession = ChatSession::findOrFail($id);
+        
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
 
         // Get messages for the chat session
-        $messages = ChatMessage::where('chat_session_id', $id)
+        $messages = ChatMessage::where('chat_session_id', $session->id)
             ->orderBy('created_at', 'asc')
             ->with(['sender' => function ($query) {
                 $query->select('id', 'name'); // Select only id and name
             }]) // Eager load the sender relationship
             ->get();
+
+        // Add the full attachment URL if an attachment exists
+        $messages->each(function ($message) {
+            if ($message->attachment && $message->attachment !== '0') { // Check if path exists and is not "0"
+                try {
+                    // Ensure the path doesn't start with a slash if using url()
+                    // $path = ltrim($message->attachment, '/'); 
+                    // $message->attachment_url = Storage::disk('gcs')->url($path);
+                    $message->attachment_url = url('/public-files/' . ltrim($message->attachment, '/'));
+                } catch (\Exception $e) {
+                    Log::error('Error generating GCS URL for message attachment', [
+                        'message_id' => $message->id,
+                        'attachment_path' => $message->attachment,
+                        'error' => $e->getMessage()
+                    ]);
+                    $message->attachment_url = null; // Set to null on error
+                }
+            } else {
+                $message->attachment_url = null; // Ensure it's null if no valid attachment path
+            }
+        });
+
         // Add customer_id to the response
         return response()->json([
             'messages' => $messages,
-            'customer_id' => $chatSession->customer_id,
+            'customer_id' => $session->customer_id,
+            'session_name' => $session->name,
         ]);
     }
 
@@ -150,6 +258,19 @@ class ChatController extends Controller
     {
         $tasks = Task::where('chat_session_id', $sessionId)->with('stages')->get();
         return response()->json($tasks);
+    }
+
+    public function getChatSessionDetails($sessionUuid)
+    {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        return response()->json($session);
+    }
+
+    public function updateChatSessionName(Request $request, $sessionUuid)
+    {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $session->update(['name' => $request->name]);
+        return response()->json(['session' => $session]);
     }
 
 

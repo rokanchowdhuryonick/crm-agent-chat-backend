@@ -14,10 +14,10 @@ class AdminUserSeeder extends Seeder
      */
     public function run(): void
     {
-        User::create([
-            'name' => 'Default Admin',
-            'email' => 'admin@rokanbd.cf',
-            'password' => Hash::make('12345678'), // Change this to a secure password
+        User::firstOrCreate([
+            'name' => env('ADMIN_NAME', 'Default Admin'),
+            'email' => env('ADMIN_EMAIL', 'hello@rokanbd.cf'),
+            'password' => Hash::make(env('ADMIN_PASSWORD', '123456789')), // Change this to a secure password
             'role' => 'admin',
         ]);
     }

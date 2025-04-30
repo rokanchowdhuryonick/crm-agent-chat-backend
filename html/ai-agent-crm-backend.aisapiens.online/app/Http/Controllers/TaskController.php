@@ -6,11 +6,18 @@ use App\Models\Stage;
 use Illuminate\Http\Request;
 use App\Models\Task;
 use App\Models\TaskStage;
+use App\Models\ChatMessage;
+use App\Events\NewMessage;
+use App\Models\ChatSession;
+
 
 class TaskController extends Controller
 {
-    public function createTask(Request $request, $sessionId)
+    public function createTask(Request $request, $sessionUuid)
     {
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+        $request->merge(['chat_session_id' => $session->id]);
+
         $request->validate([
             'name' => 'required|string',
             'stages' => 'required|array',
@@ -53,9 +60,11 @@ class TaskController extends Controller
         return response()->json(['task' => $task]);
     }
 
-    public function getTasks($sessionId)
+    public function getTasks($sessionUuid)
     {
-        $tasks = Task::where('chat_session_id', $sessionId)
+        $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+
+        $tasks = Task::where('chat_session_id', $session->id)
             ->with(['stages' => function ($query) {
                 $query->orderBy('position'); // Order stages by position
             }])
@@ -79,11 +88,23 @@ class TaskController extends Controller
         }
 
         // Create a new task stage
-        $task->stages()->create([
+        $taskStage = $task->stages()->create([
             'name' => $stage->name,
             'position' => 0, // Default position, you can adjust this logic
+            'stage_role' => $stage->stage_role,
             'is_completed' => false,
         ]);
+
+        // Create a system message
+        $chatMessage = ChatMessage::create([
+            'chat_session_id' => $task->chat_session_id,
+            'sender_id' => auth()->id(),
+            'message' => "🆕 New stage added: [{$stage->name}] and Now [{$stage->stage_role}] is working.",
+            'type' => 'stage',
+        ]);
+        
+        // Broadcast the message
+        broadcast(new NewMessage($chatMessage));
 
         return response()->json(['message' => 'Stage added successfully.']);
     }
@@ -102,6 +123,22 @@ class TaskController extends Controller
 
         $stage = TaskStage::findOrFail($stageId);
         $stage->update(['is_completed' => $request->is_completed]);
+
+        // Create a system message
+        $chatMessage = ChatMessage::create([
+            'chat_session_id' => $stage->task->chat_session_id,
+            'sender_id' => auth()->id(), // Current agent or system ID
+            'message' => $request->is_completed ? 
+                "✅ Stage completed: {$stage->name}" : 
+                "🔄 Stage reopened: {$stage->name}",
+            'type' => 'stage',
+        ]);
+
+        // Broadcast the message
+        broadcast(new NewMessage($chatMessage));
+        
+        // Dispatch the stage status change event
+        event(new StageStatusChanged($stage, $request->is_completed));
 
         // Check if all stages are completed
         $task = $stage->task;

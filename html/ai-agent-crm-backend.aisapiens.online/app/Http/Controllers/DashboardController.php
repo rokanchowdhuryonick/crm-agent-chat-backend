@@ -17,9 +17,9 @@ class DashboardController extends Controller
     }
 
     // Chat conversation view
-    public function chatView($sessionId)
+    public function chatView($sessionUuid)
     {
-        $chatSession = ChatSession::findOrFail($sessionId);
+        $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
         return view('dashboard.chat', compact('chatSession'));
     }
 

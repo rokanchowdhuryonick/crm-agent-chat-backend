@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use Illuminate\Support\Facades\Auth;
+use App\Events\UserCreated;
 
 class AuthController extends Controller
 {
@@ -25,6 +26,9 @@ class AuthController extends Controller
             'password' => Hash::make($request->password),
             'role'     => 'customer',
         ]);
+
+        // Dispatch the UserCreated event
+        event(new UserCreated($user));
 
         $token = JWTAuth::fromUser($user);
 
@@ -134,7 +138,7 @@ class AuthController extends Controller
             'role'     => $request->role,
         ]);
 
-        return redirect()->route('auth.agents')->with('success', 'User created successfully');
+        return redirect()->route('agents.list')->with('success', 'User created successfully');
     }
 
     // ✅ ADMIN/AGENT: Delete Agent
