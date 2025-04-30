@@ -97,6 +97,9 @@ export DB_DATABASE=$(grep -E '^DB_DATABASE=' html/ai-agent-crm-backend.aisapiens
 export DB_USERNAME=$(grep -E '^DB_USERNAME=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export DB_PASSWORD=$(grep -E '^DB_PASSWORD=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2)
 export JWT_SECRET=$(grep -E '^JWT_SECRET=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "")
+export GOOGLE_CLOUD_KEY_FILE=$(grep -E '^GOOGLE_CLOUD_KEY_FILE=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "/var/www/html/ai-agent-crm-backend.aisapiens.online/credentials/ai-agent-chat-service-account.json")
+export GOOGLE_CLOUD_PROJECT_ID=$(grep -E '^GOOGLE_CLOUD_PROJECT_ID=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "fitfloprod")
+export GOOGLE_CLOUD_STORAGE_BUCKET=$(grep -E '^GOOGLE_CLOUD_STORAGE_BUCKET=' html/ai-agent-crm-backend.aisapiens.online/.env.$ENV | cut -d= -f2 || echo "")
 
 echo "Setting script permissions..."
 find docker/scripts -name "*.sh" -type f -exec chmod +x {} \;
