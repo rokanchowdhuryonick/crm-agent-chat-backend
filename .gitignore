@@ -25,5 +25,5 @@ yarn-error.log
 /.vscode
 /.zed
 
-logs/nginx/*.log
+docker/logs/nginx/*.log
 .env.backup_*
