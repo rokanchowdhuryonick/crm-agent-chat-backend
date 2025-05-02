@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\StageController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\FilesController;
+use App\Http\Controllers\WebhookController;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -31,12 +32,17 @@ Route::prefix('api')->group(function () {
 
         Route::post('/chat/start', [ChatController::class, 'startSession']);
         Route::post('/chat/{sessionUuid}/send', [ChatController::class, 'sendMessage']);
+        Route::post('/chat/{sessionUuid}/upload-chunk', [ChatController::class, 'uploadChunk']);
+
         Route::get('/chat/sessions', [ChatController::class, 'getCustomerChatSessions']);
         Route::get('/chat/{sessionUuid}/messages', [ChatController::class, 'getChatMessages']);
         Route::get('/chat/{sessionUuid}/details', [ChatController::class, 'getChatSessionDetails']);
-        Route::put('/chat/{sessionUuid}/details', [ChatController::class, 'updateChatSessionName']);
+        Route::put('/chat/{sessionUuid}/details', action: [ChatController::class, 'updateChatSessionName']);
     });
 });
+
+// Webhook for Google Cloud Transcoder completion
+Route::post('/webhooks/transcoder-complete', [WebhookController::class, 'handleTranscoder']);
 
 // ✅ ADMIN/AGENT Web Authentication
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
