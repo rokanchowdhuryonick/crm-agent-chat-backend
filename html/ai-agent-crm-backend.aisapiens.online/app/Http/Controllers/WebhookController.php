@@ -12,16 +12,16 @@ class WebhookController extends Controller
 {
     public function handleTranscoder(Request $request)
     {
-        Log::info('Received Transcoder webhook.', ['payload' => $request->all()]);
         // --- Optional: Verify Secret ---
         $secret = config('services.google.pubsub_webhook_secret');
         if ($secret && $request->input('secret') !== $secret) { // Assuming secret is passed as query param
             Log::warning('Invalid secret for Transcoder webhook.');
             return response('Unauthorized.', 401);
         }
+        // Log::info('Received Transcoder webhook.', ['payload' => $request->all()]);
         // --- OR: Verify JWT (More complex, involves Google public keys) ---
         // Decode the Pub/Sub message
-        $message = $request->json()->get('message');
+        $message = $request->input('message'); // $request->json()->get('message');
         Log::info('Received Pub/Sub message for Transcoder webhook.', ['message' => $message]);
 
         if (!$message || !isset($message['data'])) {
