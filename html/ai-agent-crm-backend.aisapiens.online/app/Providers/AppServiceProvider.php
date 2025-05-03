@@ -19,9 +19,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // if ($this->app->environment('production')) {
+        if ($this->app->environment('production')) {
             \URL::forceScheme('https');
-        // }
+        }
 
         // Share app version with all views
         $version = env('APP_VERSION') ?? trim(@file_get_contents(base_path('VERSION')));

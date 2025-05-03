@@ -50,6 +50,9 @@ COPY docker/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/scripts/wait-for-it.sh /usr/local/bin/wait-for-it.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/wait-for-it.sh
 
+# Copy Supervisor configuration
+COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
 
 # Add custom PHP config
 COPY docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
