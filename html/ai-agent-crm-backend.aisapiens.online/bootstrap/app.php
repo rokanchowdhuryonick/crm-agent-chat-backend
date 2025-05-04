@@ -49,4 +49,13 @@ return Application::configure(basePath: dirname(__DIR__))
             }
             return redirect()->back()->withErrors($e->errors())->withInput();
         });
+        
+        $exceptions->render(function (\Throwable $e, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                // Optionally log the error here
+                return response()->json(['message' => 'Server Error. Please try again later.'], 500);
+            }
+            // Let Laravel handle non-API errors as usual
+        });
+
     })->create();
