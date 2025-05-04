@@ -161,8 +161,8 @@ class ChatController extends Controller
             // Create the "Product Analyzing" stage with Product Manager role
             $taskStage = TaskStage::create([
                 'task_id' => $task->id,
-                'name' => 'Product Analyzing',
-                'stage_role' => 'Product Manager',
+                'name' => 'Video Analyzing',
+                'stage_role' => 'AI Video Editor',
                 'is_completed' => false,
                 'position' => 1,
             ]);
@@ -180,7 +180,7 @@ class ChatController extends Controller
             $autoreplyMessage = ChatMessage::create([
                 'chat_session_id' => $chatSession->id,
                 'sender_id' => null,
-                'message' => "Hello! Please give some time, working on your task.",
+                'message' => "Hello! Your video is on the way! We are analyzing it. Please wait a moment.",
                 'type' => 'text',
             ]);
             broadcast(new NewMessage($stageMessage))->toOthers();
