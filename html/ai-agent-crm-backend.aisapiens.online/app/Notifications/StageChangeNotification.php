@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Models\ChatSession;
 use App\Models\Task;
 use App\Models\TaskStage;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -46,7 +47,26 @@ class StageChangeNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         $status = $this->isCompleted ? 'completed' : 'reopened';
-        $url = url('/chat/' . $this->chatSession->uuid);
+        $url = ''; // Initialize URL variable
+
+        // Check if the notifiable user is an agent
+        // Replace 'role' and 'agent' with your actual attribute/value
+        // Or use a different check like: if ($notifiable instanceof AgentModel) or if ($notifiable->is_agent)
+        if ($notifiable instanceof User && $notifiable->role === 'agent') {
+            // Construct the URL for the agent dashboard/view
+            // Example: Assumes an agent-specific route exists
+            $url = route('chat.view', ['chatSession' => $this->chatSession->uuid]);
+    
+        }
+        // Check if the notifiable user is a customer
+        // Replace 'role' and 'customer' with your actual attribute/value
+        elseif ($notifiable instanceof User && $notifiable->role === 'customer') {
+             // Construct the URL for the customer view
+            $url = "https://aividedit.aisapiens.online/chat/{$this->chatSession->uuid}"; // Example URL for customer
+        } else {
+            // Fallback URL if role is unknown or not User model (optional)
+            $url = url('/'); // Or handle appropriately
+        }
         
         return (new MailMessage)
                     ->subject("Task Stage {$status}: {$this->taskStage->name}")
