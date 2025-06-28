@@ -33,14 +33,23 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/laravel-echo/dist/echo.iife.js"></script>
-    <script src="https://js.pusher.com/7.0/pusher.min.js"></script>
+    <script src="https://js.pusher.com/8.2.0/pusher.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.15.3/dist/echo.iife.js"></script>
 
     
     <script>
         Pusher.logToConsole = true; // Enable logging for debugging
 
+        // Debug: Check if libraries are loaded
+        console.log('Pusher available:', typeof Pusher);
+        console.log('Echo available:', typeof Echo);
         
+        // Additional debugging for Echo constructor
+        if (typeof Echo !== 'undefined') {
+            console.log('Echo constructor:', Echo);
+        } else {
+            console.error('Echo is not defined! Check if the script loaded properly.');
+        }
 
         // Add any additional JavaScript code here
     </script>
