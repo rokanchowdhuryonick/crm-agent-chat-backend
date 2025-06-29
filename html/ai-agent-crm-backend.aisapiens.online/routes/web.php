@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Broadcast;
-
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 // Broadcast::routes(['middleware' => ['auth:web,api']]);
 
@@ -111,3 +112,84 @@ Route::middleware('auth')->group(function () {
 Route::get('public-files/{path}', [FilesController::class, 'serveWithCache'])
      ->where('path', '.*')
      ->name('cached.storage');
+
+
+// Health check route (alternative to the one in bootstrap/app.php)
+// Route::get('/up', function () {
+//     return response()->json([
+//         'status' => 'ok',
+//         'timestamp' => now(),
+//         'environment' => app()->environment(),
+//         'laravel_version' => app()->version(),
+//         'database' => config('database.default'),
+//         'message' => 'CRM Agent Chat Backend is running'
+//     ]);
+// });
+
+
+// Advanced Health Check with Response Counting
+Route::get('/up', function () {
+    $startTime = microtime(true);
+    
+    // Initialize or increment counter
+    $cacheKey = 'health_check_count';
+    $count = Cache::increment($cacheKey, 1);
+    
+    // If this is the first time, set expiration (optional)
+    if ($count === 1) {
+        Cache::put($cacheKey, 1, now()->addDays(30)); // Reset every 30 days
+    }
+    
+    // Health checks
+    $checks = [];
+    $overallStatus = 'ok';
+    
+    // 1. Database Check
+    try {
+        DB::connection()->getPdo();
+        $checks['database'] = ['status' => 'ok', 'message' => 'Connected'];
+    } catch (\Exception $e) {
+        $checks['database'] = ['status' => 'error', 'message' => $e->getMessage()];
+        $overallStatus = 'error';
+    }
+    
+    // 2. Cache Check
+    try {
+        Cache::put('health_test', 'ok', 10);
+        $cacheTest = Cache::get('health_test');
+        $checks['cache'] = ['status' => $cacheTest === 'ok' ? 'ok' : 'error'];
+    } catch (\Exception $e) {
+        $checks['cache'] = ['status' => 'error', 'message' => $e->getMessage()];
+    }
+    
+    // 3. Storage Check
+    try {
+        $storageWritable = is_writable(storage_path());
+        $checks['storage'] = ['status' => $storageWritable ? 'ok' : 'error'];
+    } catch (\Exception $e) {
+        $checks['storage'] = ['status' => 'error', 'message' => $e->getMessage()];
+    }
+    
+    // Calculate response time
+    $responseTime = round((microtime(true) - $startTime) * 1000, 2); // in milliseconds
+    
+    $response = [
+        'status' => $overallStatus,
+        'message' => $overallStatus === 'ok' ? 'Application up' : 'Application has issues',
+        'timestamp' => now()->toISOString(),
+        'response_time_ms' => $responseTime,
+        'request_count' => $count,
+        'environment' => app()->environment(),
+        'laravel_version' => app()->version(),
+        'php_version' => PHP_VERSION,
+        'server_time' => now()->format('Y-m-d H:i:s T'),
+        'uptime_since' => Cache::get('app_start_time', now()->subHours(1))->diffForHumans(),
+        'checks' => $checks,
+        'memory_usage' => [
+            'current' => round(memory_get_usage() / 1024 / 1024, 2) . ' MB',
+            'peak' => round(memory_get_peak_usage() / 1024 / 1024, 2) . ' MB'
+        ]
+    ];
+    
+    return response()->json($response, $overallStatus === 'ok' ? 200 : 503);
+});

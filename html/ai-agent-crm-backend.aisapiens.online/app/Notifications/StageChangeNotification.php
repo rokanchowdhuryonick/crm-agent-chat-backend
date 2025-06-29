@@ -62,7 +62,7 @@ class StageChangeNotification extends Notification implements ShouldQueue
         // Replace 'role' and 'customer' with your actual attribute/value
         elseif ($notifiable instanceof User && $notifiable->role === 'customer') {
              // Construct the URL for the customer view
-            $url = "https://aividedit.aisapiens.online/chat/{$this->chatSession->uuid}"; // Example URL for customer
+            $url = "https://crm-agent-chat.rokanchowdhuryonick.com/chat/{$this->chatSession->uuid}"; // Example URL for customer
         } else {
             // Fallback URL if role is unknown or not User model (optional)
             $url = url('/'); // Or handle appropriately

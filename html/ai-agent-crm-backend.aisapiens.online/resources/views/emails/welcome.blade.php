@@ -58,7 +58,7 @@
         <p>If you have any questions or need assistance, please don't hesitate to contact our support team.</p>
         
         @if($user->role == 'customer')
-            <a href="https://aividedit.aisapiens.online/" class="button">Login to Your Account</a>             
+            <a href="https://crm-agent-chat.rokanchowdhuryonick.com/" class="button">Login to Your Account</a>             
         @else
             <a href="{{ url('/login') }}" class="button">Login to Your Account</a>             
         @endif
