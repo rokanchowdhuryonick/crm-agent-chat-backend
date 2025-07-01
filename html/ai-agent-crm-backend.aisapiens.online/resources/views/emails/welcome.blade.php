@@ -48,7 +48,7 @@
         <p>Thank you for joining our AI Agent Chatting platform.</p>
         
         @if($user->role == 'customer')
-            <p>As a client, you now have access to our chat system where you can communicate with our agents and create support requests.</p>
+            <p>As a client, you now have access to our chat system where you can communicate with our ai agent and create support requests.</p>
         @elseif($user->role == 'agent')
             <p>As an agent, you now have access to manage client requests, handle tasks, and collaborate with other team members.</p>
         @elseif($user->role == 'admin')
@@ -57,7 +57,11 @@
         
         <p>If you have any questions or need assistance, please don't hesitate to contact our support team.</p>
         
-        <a href="{{ url('/login') }}" class="button">Login to Your Account</a>
+        @if($user->role == 'customer')
+            <a href="https://crm-agent-chat.rokanchowdhuryonick.com/" class="button">Login to Your Account</a>             
+        @else
+            <a href="{{ url('/login') }}" class="button">Login to Your Account</a>             
+        @endif
     </div>
     
     <div class="footer">

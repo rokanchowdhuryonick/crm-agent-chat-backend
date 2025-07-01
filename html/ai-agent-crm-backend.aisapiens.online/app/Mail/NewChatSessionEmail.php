@@ -9,7 +9,7 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class NewChatSessionMail extends Mailable
+class NewChatSessionEmail extends Mailable
 {
     use Queueable, SerializesModels;
 

@@ -16,5 +16,13 @@ Broadcast::routes();
 Broadcast::routes(['middleware' => ['auth:api'], 'prefix' => 'api']);
 
 Broadcast::channel('chat.{chatSessionUuid}', function ($user, $chatSessionUuid) {
+    // Check if user is authenticated
+    if (!$user) {
+        return false;
+    }
+    
+    // For now, allow all authenticated users to access any chat session
+    // In a production environment, you might want to add more specific authorization logic
+    // such as checking if the user is assigned to this chat session or is an admin
     return true;
 });

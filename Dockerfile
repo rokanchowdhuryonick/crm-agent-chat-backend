@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Install PHP extensions
-RUN docker-php-ext-install pdo_mysql mbstring zip exif pcntl \
+RUN docker-php-ext-install bcmath pdo_mysql mbstring zip exif pcntl \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install gd
 
@@ -49,6 +49,9 @@ COPY docker/logrotate/nginx /etc/logrotate.d/nginx
 COPY docker/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/scripts/wait-for-it.sh /usr/local/bin/wait-for-it.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/wait-for-it.sh
+
+# Copy Supervisor configuration
+COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
 
 # Add custom PHP config

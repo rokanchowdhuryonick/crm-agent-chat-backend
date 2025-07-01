@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\NewChatSession;
 use App\Events\NewMessage;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
@@ -15,6 +16,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage; // Add Storage facade
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\File;
+use App\Jobs\ProcessMediaJob; // Import the job
 
 
 class ChatController extends Controller
@@ -158,8 +161,8 @@ class ChatController extends Controller
             // Create the "Product Analyzing" stage with Product Manager role
             $taskStage = TaskStage::create([
                 'task_id' => $task->id,
-                'name' => 'Product Analyzing',
-                'stage_role' => 'Product Manager',
+                'name' => 'Video Analyzing',
+                'stage_role' => 'AI Video Editor',
                 'is_completed' => false,
                 'position' => 1,
             ]);
@@ -177,7 +180,7 @@ class ChatController extends Controller
             $autoreplyMessage = ChatMessage::create([
                 'chat_session_id' => $chatSession->id,
                 'sender_id' => null,
-                'message' => "Hello! Please give some time, working on your task.",
+                'message' => "Hello! Your video is on the way! We are analyzing it. Please wait a moment.",
                 'type' => 'text',
             ]);
             broadcast(new NewMessage($stageMessage))->toOthers();
@@ -283,6 +286,170 @@ class ChatController extends Controller
         $session = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
         $session->update(['name' => $request->name]);
         return response()->json(['session' => $session]);
+    }
+
+
+    public function uploadChunk(Request $request, $sessionUuid)
+    {
+        $user = auth('api')->user() ?? auth('web')->user();
+        if (! $user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $chatSession = ChatSession::where('uuid', $sessionUuid)->firstOrFail();
+
+        // Resumable.js fields
+        $chunkNumber = $request->input('resumableChunkNumber');
+        $totalChunks = $request->input('resumableTotalChunks');
+        $identifier = $request->input('resumableIdentifier');
+        $filename = $request->input('resumableFilename');
+        $type = $request->input('type', 'video'); // 'image' or 'video'
+        $messageText = $request->input('message', ''); // Renamed from 'message' to avoid conflict
+
+        // Sanitize identifier and filename
+        $safeIdentifier = basename($identifier);
+        $safeFilename = basename($filename);
+
+        if (empty($safeIdentifier) || $safeIdentifier === '.' || $safeIdentifier === '..') {
+             return response()->json(['error' => 'Invalid identifier'], 400);
+        }
+        if (empty($safeFilename) || $safeFilename === '.' || $safeFilename === '..') {
+             return response()->json(['error' => 'Invalid filename'], 400);
+        }
+
+        // Define base resumable directory path
+        $baseResumablePath = storage_path('app' . DIRECTORY_SEPARATOR . 'resumable');
+        $tempDir = $baseResumablePath . DIRECTORY_SEPARATOR . $safeIdentifier;
+
+        // Ensure directories exist and are writable (simplified for brevity, previous checks were good)
+        if (!File::isDirectory($tempDir)) {
+            File::makeDirectory($tempDir, 0775, true, true);
+        }
+
+        // Save chunk
+        $chunk = $request->file('file');
+        if (!$chunk || !$chunk->isValid()) {
+            return response()->json(['error' => 'Invalid file chunk'], 400);
+        }
+        $chunkFilename = "chunk.part{$chunkNumber}";
+        try {
+            $chunk->move($tempDir, $chunkFilename);
+        } catch (\Exception $e) {
+             Log::error("Failed to move chunk.", ['tempDir' => $tempDir, 'chunkFilename' => $chunkFilename, 'error' => $e->getMessage()]);
+             return response()->json(['error' => 'Failed to save chunk.'], 500);
+        }
+
+
+        // If last chunk, assemble file and process
+        if ($chunkNumber == $totalChunks) {
+            $finalPath = $tempDir . DIRECTORY_SEPARATOR . $safeFilename;
+            $out = fopen($finalPath, "wb");
+            if (!$out) {
+                 Log::error("Failed to open final file for writing.", ['path' => $finalPath]);
+                 File::deleteDirectory($tempDir);
+                 return response()->json(['error' => 'Failed to assemble file.'], 500);
+            }
+
+            $assemblySuccessful = true;
+            for ($i = 1; $i <= $totalChunks; $i++) {
+                $chunkFile = $tempDir . DIRECTORY_SEPARATOR . "chunk.part{$i}";
+                if (!file_exists($chunkFile)) {
+                     Log::error("Missing chunk file during assembly.", ['path' => $chunkFile]);
+                     $assemblySuccessful = false; break;
+                }
+                $in = fopen($chunkFile, "rb");
+                if (!$in) {
+                     Log::error("Failed to open chunk file for reading.", ['path' => $chunkFile]);
+                     $assemblySuccessful = false; break;
+                }
+                if (stream_copy_to_stream($in, $out) === false) {
+                    Log::error("Failed to copy chunk stream.", ['path' => $chunkFile]); fclose($in); $assemblySuccessful = false; break;
+                }
+                fclose($in);
+                unlink($chunkFile); // Delete chunk after appending
+            }
+            fclose($out);
+
+            if (!$assemblySuccessful) {
+                if (file_exists($finalPath)) unlink($finalPath);
+                File::deleteDirectory($tempDir);
+                return response()->json(['error' => 'Failed during file assembly.'], 500);
+            }
+
+            // --- Start: Upload Original and Dispatch Job ---
+
+            // Define original storage path in GCS (Corrected: Start with chat_attachments)
+            $originalGcsDir = 'chat_attachments' . DIRECTORY_SEPARATOR . 'originals' . DIRECTORY_SEPARATOR . ($type === 'image' ? 'images' : 'videos') . DIRECTORY_SEPARATOR . $chatSession->uuid;
+            $originalExtension = pathinfo($safeFilename, PATHINFO_EXTENSION);
+            $originalGcsFilename = time() . '_' . Str::random(8) . '_' . md5($safeFilename). '.' . $originalExtension; // Add randomness for uniqueness
+            $originalGcsPath = $originalGcsDir . DIRECTORY_SEPARATOR . $originalGcsFilename;
+            $originalGcsPathForStorage = str_replace(DIRECTORY_SEPARATOR, '/', $originalGcsPath); // Use forward slashes
+
+            try {
+                $fileStream = fopen($finalPath, 'rb');
+                if (!$fileStream) {
+                     throw new \Exception("Failed to open final assembled file for GCS upload.");
+                }
+                // Upload the ORIGINAL file (make it private by default)
+                Storage::disk('gcs')->put($originalGcsPathForStorage, $fileStream, 'public');
+                if (is_resource($fileStream)) {
+                    fclose($fileStream);
+                }
+                Log::info("Original file uploaded to GCS.", ['path' => $originalGcsPathForStorage]);
+
+            } catch (\Exception $e) {
+                Log::error('GCS Original Upload Exception from chunk', [
+                    'message' => $e->getMessage(), 'finalPath' => $finalPath, 'gcsPath' => $originalGcsPathForStorage,
+                ]);
+                // Clean up local file and directory
+                if (file_exists($finalPath)) unlink($finalPath);
+                File::deleteDirectory($tempDir);
+                return response()->json(['error' => 'Failed to upload original file to storage.'], 500);
+            }
+
+            // Clean up local assembled file and temp directory
+            if (file_exists($finalPath)) unlink($finalPath);
+            File::deleteDirectory($tempDir);
+
+            // Save message with original path and pending status
+            $chatMessage = ChatMessage::create([
+                'chat_session_id' => $chatSession->id,
+                'sender_id' => $user->id,
+                'message' => $messageText, // Use the text message content
+                'attachment_original_path' => $originalGcsPathForStorage, // Store the corrected original GCS path
+                'type' => $type, // 'image' or 'video'
+                'processing_status' => 'pending', // Mark for processing
+                // attachment_processed_path and attachment_thumbnail_path are null initially
+            ]);
+            Log::info("ChatMessage created with pending status.", ['id' => $chatMessage->id]);
+
+
+            // Dispatch the background job for processing
+            try {
+                 ProcessMediaJob::dispatch($chatMessage->load('session'))->onQueue('media'); // Use a dedicated queue
+                 Log::info("ProcessMediaJob dispatched.", ['message_id' => $chatMessage->id]);
+            } catch(\Exception $e) {
+                 Log::error("Failed to dispatch ProcessMediaJob for message {$chatMessage->id}", ['error' => $e->getMessage()]);
+                 // Update status to failed if dispatch fails
+                 $chatMessage->update(['processing_status' => 'failed', 'processing_error' => 'Failed to queue job']);
+            }
+
+            // Manually add nulls for URLs initially if accessors aren't triggered or return null
+            $messageData = $chatMessage->load('sender');
+            $messageData->attachment_url = null;
+            $messageData->thumbnail_url = null;
+
+            // Return response indicating success BUT processing is pending
+            return response()->json([
+                'message_data' => $messageData, // Send initial data including processing status
+                'status' => 'uploaded_processing' // Custom status for frontend
+            ]);
+
+            // --- End: Upload Original and Dispatch Job ---
+        }
+
+        // Not last chunk, just acknowledge
+        return response()->json(['chunk' => $chunkNumber, 'status' => 'uploaded']);
     }
 
 

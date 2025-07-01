@@ -76,4 +76,7 @@ fi
 
 # Start Nginx and PHP-FPM
 service nginx start
-php-fpm
+php-fpm &
+
+# Start Supervisor for the queue worker (in foreground)
+supervisord -n -c /etc/supervisor/conf.d/supervisord.conf
